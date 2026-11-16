@@ -442,31 +442,6 @@ símbolo (`TAM` vale 15). Para os erros, mostrar `X'F1F'` (número ímpar de
 dígitos) e um `RESW` grande demais. Essas demonstrações dependem da conclusão
 das demais peças do montador.
 
-### Validação da parte A (21/10/2026)
-
-Os testes foram criados e executados em diretório temporário fora do
-repositório, sem alterar testes oficiais. Foram aprovadas 58 verificações
-diretas: as dez diretivas; `bytesDeByte` com constantes em caracteres e em
-hexadecimal e com os erros de dígitos ímpares, dígito inválido, acento,
-constante vazia ou sem aspas e tipo desconhecido; `bytesDeWord` nos limites de
-24 bits (`7FFFFF`, `800000`, `FFFFFF`, `FFFFF1` para −15, erro em 16777216 e em
-−8388609); `tamanhoReserva` nos limites de 1 MB e no estouro de `int`; e a
-`Listagem` com linhas montadas à mão (comentário sem endereço, `EQU` com o valor
-do símbolo, erro abaixo da linha e tabela de símbolos).
-
-Com o restante do código de referência do grupo, que ainda não está no
-repositório, a `Diretivas` com o limite de 1 MB gerou programas objeto idênticos
-aos de referência nos cinco testes oficiais, e a `Listagem` reproduziu as cinco
-listagens de referência. Em 46 programas de borda, o resultado foi o mesmo da
-`Diretivas` de referência em todos, exceto o `RESW` gigante, que agora dá erro.
-
-A compilação integral dos 31 fontes atuais passou com
-`javac --release 17 -encoding UTF-8` (JDK 25.0.4.1), com os `.class` fora do
-repositório. Isso verifica a compilação do estado existente, mas não certifica a
-integração do montador, porque as passagens, o analisador, o codificador e a
-montagem ainda são esqueleto no repositório. A validação de integração
-permanece pendente.
-
 ## 7. Etapa 2 — Codificador e programas de teste (Eduardo, parte C)
 
 O `Codificador` faz o caminho inverso do `Enderecamento` da Etapa 1: lá, os bits `n i x b p e` viravam endereço; aqui, o endereço vira bits. A passagem 2 chama o `Codificador` para cada instrução, com o opcode já consultado na tabela de instruções e o valor do operando já calculado pela `Expressao`. O código é o da versão de referência do grupo, sem mudanças.
@@ -1138,47 +1113,6 @@ palavra-chave em qualquer ordem (`OP=SUB,VAR=CONTA`, 15), o parâmetro omitido
 também o `C'X,Y'` como parâmetro único. Para o erro, rodar o
 `erros/parametros-demais.asm`: o `associar` lança `parametros demais na chamada
 de SOMA (ela tem 3)`, e o processador acrescenta `macros, linha 8`.
-
-### Validação da parte A (13/11/2026)
-
-Os testes foram executados em diretório temporário fora do repositório,
-compilados com OpenJDK 25.0.5 e `javac -encoding UTF-8`, sem alterar testes
-oficiais. Foram aprovadas 34 verificações diretas:
-
-- **`separar` (9):** o exemplo `A,C'X,Y',,B` (quatro itens, o terceiro vazio),
-  `null`, `""`, `X,,Z`, vírgula no fim, só uma vírgula e `X'F1,F2',Z`.
-- **`lerFormais` (9):** formais, padrões e protótipo de `&VAR,&PASSO=1,&OP=ADD`,
-  maiúsculas, padrão preservado como escrito, os erros de nome inválido (`&1X` e
-  item vazio), de formal repetido e o operando `null`.
-- **`associar` (12):** os dois exemplos do guia (`CONTA,,SUB` e
-  `OP=SUB,VAR=X`), as cinco chamadas do teste 5, operando `null`, vírgula e `=`
-  dentro de apóstrofos, palavra-chave com `&` e em minúsculas e o `=C'A'` como
-  posicional.
-- **Erros (4):** parâmetros demais, palavra-chave inexistente, valor duas vezes e
-  palavra-chave seguida de posicional na mesma posição.
-
-Na data desta validação, o `Substituicao` (parte C), o `MacroMontador` e o
-`MacroConsole` (parte F) e o `MontadorConsole` (Etapa 2) ainda não estavam no
-GitHub; por isso o repositório ainda não compilava por inteiro, e o `Argumentos`
-foi testado com essas quatro classes vindas da versão de referência do grupo, e
-com o resto do código do repositório, incluindo o `ProcessadorMacros` do João.
-Nessa montagem, os cinco testes passaram pelo `MacroConsole` sem erros, com o
-número de chamadas esperado (2, 2, 5, 8 e 5), os `.obj` e `.lst` idênticos aos de
-referência e os valores da tabela de testes: TOTAL = 12 e DOBRO = 24; D1 = 7 e
-D2 = 16; R1 = 15, R2 = 240 e R3 = 7; D1 = 25 e D2 = -16; CONTA = 14 e OUTRA = 97.
-Os cinco arquivos de `testes/macros/erros/` deram a mensagem da primeira linha,
-entre elas `parametros demais na chamada de SOMA (ela tem 3)`, que vem do
-`Argumentos`.
-
-Foram rodados também 14 programas de borda, fora dos testes oficiais, e todos
-tiveram o resultado esperado: formais com prefixo igual (`&A` e `&AB`); fonte em
-minúsculas, com tabulação e fim de linha CRLF; redefinição de macro; macro vazia
-e macro sem parâmetros; rótulo na chamada; `+LDA #&V` e `LDA @&V`; macro que chama
-outra definida depois dela; vírgula e valor hexadecimal entre apóstrofos; seis
-erros de macro de uma vez, sem erro em cascata; recursão indireta
-(`PING` chama `PONG`, que chama `PING`); e os casos de parâmetro faltando, espaço
-depois da vírgula e formal sem `&`, que são descritos nas estratégias. O `ErroMacro` e o `Argumentos` compilam com o `Macro` (Pedro) e
-com o `ProcessadorMacros` (João) do repositório, sem erro que os cite.
 
 ## 12. Etapa 3 — Substituição de parâmetros e programas de teste (Eduardo, parte C)
 
