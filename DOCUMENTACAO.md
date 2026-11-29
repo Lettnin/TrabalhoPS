@@ -1185,3 +1185,331 @@ Os quatro primeiros são pegos pelo processador de macros, e o `MASMAPRG.ASM` n�
 ### Validação da parte C (14/11/2026)
 
 Com a `Substituicao` no lugar do esqueleto, o repositório compila por inteiro (o `MontadorConsole` da Etapa 2 ainda não está no GitHub, mas nenhuma classe depende dele). Os cinco testes passaram pelo `MacroConsole` com o número de chamadas e de bytes da tabela acima, os `.lst` e `.obj` saíram idênticos aos de referência, e o `TesteConsole` deu os valores esperados. Os cinco testes de erro deram a mensagem da primeira linha de cada arquivo.
+
+## 13. Etapa 4 — O módulo objeto, o símbolo externo e a TSG (Pedro, parte D)
+
+Na Etapa 4 a minha parte tem três pedaços. O primeiro é o `ModuloObjeto`, do
+pacote `sicxe.carregador`, que guarda um programa objeto depois de lido e
+confere se os registros fazem sentido. O segundo é o símbolo externo no
+montador: a `TabelaSimbolos` passou a marcar os nomes que vêm do `EXTREF`, e a
+`Expressao` passou a aceitar esses nomes nas contas. O terceiro é a
+`TabelaSimbolosGlobais` e o `ErroLigacao`, do pacote novo `sicxe.ligador`, que
+o ligador usa para saber o endereço de cada símbolo externo. Parti da versão de
+referência do guia do grupo. As ideias vêm dos slides "04 - Projetos de
+computadores 1 - Ligadores 1" do professor (tabela de definição, tabela de uso
+e tabela de símbolos globais) e do Beck: a seção 2.3.5 para os registros D, R e
+o M revisado, e a seção 3.2.3 para a ESTAB e o mapa de carga.
+
+### Estruturas de dados
+
+**ModuloObjeto** guarda uma seção de controle (de um H até o E) com os valores
+já convertidos para número:
+
+| Campo | Tipo | Conteúdo |
+|---|---|---|
+| `nome` | `String` | o nome do registro H, sem os espaços do fim; começa como `""` |
+| `inicio` | `int` | o endereço do `START`, do registro H |
+| `tamanho` | `int` | o tamanho do programa em bytes, do registro H |
+| `definicoes` | `Map<String, Integer>` (`LinkedHashMap`) | os símbolos do registro D, cada um com o endereço relativo ao começo |
+| `referencias` | `List<String>` | os nomes do registro R |
+| `textos` | `List<Texto>` | um item para cada registro T |
+| `modificacoes` | `List<Modificacao>` | um item para cada registro M |
+| `execucao` | `Integer` | o endereço do registro E; `null` quando o E vem sem endereço |
+
+O `execucao` é `Integer` e não `int` porque um módulo com `END` sem operando
+(uma sub-rotina, como o `SOMAV` do teste 2 do ligador) gera um E sem endereço,
+e eu precisava de um valor que dissesse "não tem", diferente de 0.
+
+As duas classes internas são só dados, com campos finais:
+
+| Classe | Campo | Tipo | Conteúdo |
+|---|---|---|---|
+| `Texto` | `endereco` | `int` | onde fica o primeiro byte, como o montador calculou (contando o `START`) |
+| `Texto` | `bytes` | `int[]` | os bytes do registro, um por posição |
+| `Modificacao` | `endereco` | `int` | onde começa o campo, relativo ao começo do programa |
+| `Modificacao` | `meiosBytes` | `int` | o tamanho do campo: 5 no formato 4, 6 numa palavra |
+| `Modificacao` | `sinal` | `char` | `'+'` ou `'-'` |
+| `Modificacao` | `simbolo` | `String` | o símbolo do M revisado; `null` no M da Etapa 2, que não tem símbolo |
+
+Com o PROGA da Fig. 3.9 do Beck, cada registro vira um campo assim:
+
+```
+Registro                            Campo do ModuloObjeto
+H^PROGA ^000000^000063              nome = "PROGA", inicio = 0x0, tamanho = 0x63
+D^LISTA ^000040^ENDA  ^000054       definicoes = {LISTA=0x40, ENDA=0x54}
+R^LISTB ^ENDB  ^LISTC ^ENDC         referencias = [LISTB, ENDB, LISTC, ENDC]
+T^000020^0A^03201D77100004050014    textos[0] = Texto(0x20, {03, 20, 1D, 77, 10, 00, 04, 05, 00, 14})
+M^000024^05^+LISTB                  modificacoes[0] = Modificacao(0x24, 5, '+', "LISTB")
+E^000020                            execucao = 0x20
+```
+
+Comparando com os slides: o `definicoes` (registro D) é a tabela de definição
+do módulo, e as `modificacoes` com símbolo, junto com o `referencias` (registro
+R), são a tabela de uso. Usei `LinkedHashMap` no `definicoes` para manter a
+ordem em que os símbolos aparecem no D, que é a ordem do `EXTDEF`.
+
+**O símbolo externo na tabela de símbolos.** O `TabelaSimbolos.Simbolo` ganhou
+o campo `externo` (`boolean`). Um nome do `EXTREF` entra com `valor` 0,
+`relativo` falso e `externo` verdadeiro. Deixei o construtor antigo, de 4
+parâmetros, chamando o novo com `externo` falso, então as chamadas que já
+existiam na `Passagem1` continuam iguais.
+
+**Os campos novos do `Expressao.Valor`:**
+
+| Campo | Tipo | Conteúdo |
+|---|---|---|
+| `valor` | `int` | a parte da conta que o montador já sabe (os externos contam 0) |
+| `relativo` | `boolean` | já existia; agora é verdadeiro quando `relativos` é 1 |
+| `relativos` | `int` | o saldo de endereços do próprio programa: -1, 0 ou +1 (-1 só com externo) |
+| `externos` | `List<String>` | cada símbolo externo com o sinal, na ordem dos termos: `+ENDC`, `-LISTC` |
+| `posicaoRelocacao` | `int` | em que posição da lista de externos entra o endereço do próprio programa |
+
+**TabelaSimbolosGlobais** guarda um `Map<String, Entrada>` criado como
+`LinkedHashMap`, com o nome do símbolo como chave. Cada `Entrada` tem o `nome`,
+o `endereco` no programa ligado, o `modulo` que definiu o símbolo e o
+`tamanho`, que só vale para nome de módulo (para os outros símbolos é -1).
+Escolhi o `LinkedHashMap` pelos dois usos que a tabela tem. Na Passagem 2 do
+ligador, cada M com símbolo faz uma busca pelo nome, e o mapa acha direto. No
+mapa de carga, a ordem tem que ser a ordem em que os módulos e os D foram
+lidos, e o `LinkedHashMap` guarda exatamente a ordem de inserção. Um `HashMap`
+perderia a ordem, e uma lista obrigaria a procurar um por um. Nos slides esta é
+a TSG; no Beck, a ESTAB.
+
+### Funções desenvolvidas
+
+| Classe | Método ou construtor | Responsabilidade |
+|---|---|---|
+| `ModuloObjeto.Texto` | `Texto(int endereco, int[] bytes)` | Guarda um registro T. |
+| `ModuloObjeto.Modificacao` | `Modificacao(int endereco, int meiosBytes, char sinal, String simbolo)` | Guarda um registro M; `simbolo` `null` para o M sem símbolo. |
+| `ModuloObjeto.Modificacao` | `ehRelocacao(String nomeDoModulo)` | Diz se o M é relocação (sem símbolo, ou com o nome do próprio módulo) ou ligação (outro símbolo). |
+| `ModuloObjeto` | `fim()` | Devolve `inicio + tamanho`, o primeiro endereço depois do programa. |
+| `ModuloObjeto` | `validarTexto(Texto t)` | Lança `ErroCarga` se algum byte do T cai fora de `inicio` até `fim() - 1`. |
+| `ModuloObjeto` | `validarModificacao(Modificacao m)` | Lança `ErroCarga` se o campo do M passa do tamanho do programa. |
+| `ModuloObjeto` | `validar()` | Confere o módulo inteiro no registro E: o limite de 1 MB, todos os T, todos os M, os D e o endereço de execução. |
+| `TabelaSimbolos.Simbolo` | `Simbolo(String nome, int valor, boolean relativo, int linha)` | O construtor da Etapa 2; cria o símbolo com `externo` falso. |
+| `TabelaSimbolos.Simbolo` | `Simbolo(String nome, int valor, boolean relativo, int linha, boolean externo)` | O construtor novo, com o campo `externo`. |
+| `TabelaSimbolos` | `definir(String nome, int valor, boolean relativo, int linha)` | Define um rótulo do programa; nome repetido é `simbolo duplicado`. Agora passa pelo `inserir` privado. |
+| `TabelaSimbolos` | `definirExterno(String nome, int linha)` | Define um nome do `EXTREF`, com valor 0 e `externo` verdadeiro; usa o mesmo `inserir`, então também acusa nome repetido. |
+| `TabelaSimbolos` | `contem`, `buscar`, `todos` | Não mudaram. |
+| `Expressao.Valor` | `Valor(int valor, boolean relativo)` | O construtor da Etapa 2; vira saldo 1 ou 0 e lista de externos vazia. |
+| `Expressao.Valor` | `Valor(int valor, int relativos, List<String> externos, int posicaoRelocacao)` | O construtor novo, com o saldo e os externos. |
+| `Expressao.Valor` | `registrosM()` | Devolve os registros M do valor na ordem dos termos: os externos e, se o saldo não é 0, um `+` ou `-` sozinho na `posicaoRelocacao`. Lista vazia quer dizer número fixo. |
+| `Expressao` | `avaliar(String texto, TabelaSimbolos simbolos, int lc)` | Avalia a expressão e recusa símbolo externo. É o que EQU, ORG, RESB, RESW, BASE e END usam. |
+| `Expressao` | `avaliarComExternos(String texto, TabelaSimbolos simbolos, int lc)` | Avalia a expressão aceitando externos, que contam 0 e vão para a lista com o sinal. É o que as instruções e o `WORD` usam. |
+| `ErroLigacao` | `ErroLigacao(String mensagem)` | O erro do ligador (filho de `RuntimeException`). |
+| `TabelaSimbolosGlobais.Entrada` | `Entrada(String nome, int endereco, String modulo, int tamanho)` | Guarda um símbolo da TSG. |
+| `TabelaSimbolosGlobais.Entrada` | `ehModulo()` | Diz se a entrada é nome de módulo (`tamanho` maior ou igual a 0). |
+| `TabelaSimbolosGlobais` | `definirModulo(String nome, int endereco, int tamanho)` | Põe o nome de um módulo na TSG, com o endereço dele (o CSADDR) e o tamanho. |
+| `TabelaSimbolosGlobais` | `definir(String nome, int endereco, String modulo)` | Põe um símbolo do registro D na TSG, já com o endereço no programa ligado. |
+| `TabelaSimbolosGlobais` | `contem(String nome)` | Diz se o nome está na TSG. |
+| `TabelaSimbolosGlobais` | `buscar(String nome)` | Devolve a entrada, ou `null` se nenhum módulo definiu o nome. |
+| `TabelaSimbolosGlobais` | `todas()` | Devolve as entradas na ordem em que entraram. |
+| `TabelaSimbolosGlobais` | `mapaDeCarga()` | Monta o mapa de carga em texto: cada módulo com endereço e tamanho, e embaixo os símbolos dele. |
+
+### Estratégias adotadas
+
+**D1: o `ModuloObjeto`.** O `LeitorObjeto` do Victor chama o `validarTexto`
+assim que monta cada `Texto`, e o `validarModificacao` assim que monta cada
+`Modificacao`. Fiz a validação separada por registro para isso: se eu deixasse
+tudo para o fim do arquivo, a mensagem não saberia em que linha está o
+registro errado. Como o leitor põe o número da linha na frente da mensagem que
+eu lanço, o arquivo `testes/carregador/erros/t-fora-do-programa.obj` dá
+`linha 4: registro T de 000003 a 000005 fora do programa ERRO2 (que vai de
+000000 a 000002)`, apontando o T de verdade. O `validar` é chamado no registro
+E, quando o módulo está completo. Ele confere o que só dá para conferir no fim
+(o endereço de execução, que vem no próprio E) e repete a conferência dos T e
+dos M, para servir também a um módulo montado em código, sem passar pelo
+leitor.
+
+Os endereços seguem a convenção do Beck: o do T e o do E são os que o montador
+calculou, contando o `START`; o do D e o do M são relativos ao começo do
+programa. Dá para ver isso no `03-enderecamento.obj` da Etapa 2, que começa em
+1000: os T são `T^001000...` e `T^00102D...`, e os M são `M^000001^05` e
+`M^00002D^06`. A razão é o que cada um quer dizer. O T diz onde o byte fica se
+o programa for carregado onde foi montado, e o carregador só soma a constante
+de relocação. O D e o M falam de uma posição dentro do programa, que não muda
+quando o programa muda de lugar, e o ligador só soma o endereço do módulo. Por
+isso o `validarTexto` compara com o intervalo de `inicio` até `fim() - 1`, e o
+`validarModificacao` compara com o `tamanho`.
+
+No D, a conferência é `endereco > tamanho`, e não `>=`. Um símbolo pode valer
+exatamente o tamanho do módulo: é o caso do `FIMV EQU *` no fim do módulo
+`DADOS` do teste 2 do ligador, que vale 0F num módulo de tamanho 0F.
+
+O `ehRelocacao` decide a única coisa que muda entre carregar e ligar. Um M sem
+símbolo (o da Etapa 2) ou com o nome do próprio módulo (`+PROGA` no PROGA) só
+diz "este campo guarda um endereço deste programa", e a correção é somar a
+constante. Um M com outro símbolo (`+LISTB` no PROGA) depende de outro módulo,
+e só o ligador sabe o valor. O `CarregadorRelocador` do João usa esse método
+para recusar um módulo que ainda não foi ligado, e o `Ligador` dele usa para
+escolher entre somar a constante do módulo ou o endereço tirado da TSG.
+
+Depois do `validar`, todo byte dos T cabe no programa, todo campo de M cabe no
+tamanho e o programa não passa de 1 MB. Com isso, o carregador e o ligador
+podem escrever na memória sem conferir cada endereço de novo.
+
+**D2: o símbolo externo na `Expressao`.** O montador não sabe o endereço de um
+símbolo de outro módulo. Segui a regra do Beck de calcular o que dá e deixar o
+resto para o ligador. No `termo`, um símbolo marcado como externo devolve valor
+0, saldo 0 e a lista `[+NOME]`. No `avaliarComExternos`, cada externo do termo
+entra na lista da expressão com o sinal combinado: se o termo é subtraído, o
+`+` vira `-`, e um `-` viraria `+`. Em `ENDC-LISTC`, o `LISTC` entra como
+`-LISTC`. Cada item da lista vira um registro M depois.
+
+Externo não pode ser multiplicado nem dividido. O registro M só tem um sinal e
+um símbolo, então o ligador sabe somar ou subtrair um endereço num campo, mas
+não tem como fazer `2*LISTB`. O `produto` acusa
+`simbolo externo nao pode ser multiplicado nem dividido: LISTB*2`.
+
+O problema que apareceu foi o saldo -1. Na Etapa 2, `-LISTA` sozinho é erro,
+porque um campo não pode guardar "menos um endereço". Com externo, isso passa a
+fazer sentido: no `REF8 WORD LISTB-LISTA` do PROGA, o `LISTB` é externo e o
+`LISTA` é local, e depois de ligado o resultado é a distância entre dois
+endereços, que é um número fixo. Por isso deixei o saldo -1 passar só quando a
+lista de externos não está vazia. O `LISTB-LISTA` dá valor `FFFFC0` (-40),
+saldo -1 e `[+LISTB, -]`, que vira `M^000060^06^+LISTB` e `M^000060^06^-PROGA`
+na Fig. 3.9. Sem externo, o -1 continua dando o erro da Etapa 2, com a mesma
+mensagem.
+
+O `avaliar` recusa externo. EQU, ORG, RESB, RESW, BASE e END precisam do valor
+durante a montagem: o ORG muda o contador de posição, o RESB decide quantos
+bytes reservar, o BASE diz o que o registrador B vai ter. Com um externo, o 0
+que entra na conta não é o valor de verdade. O `avaliar` chama o
+`avaliarComExternos` e, se sobrou algum externo, lança
+`simbolo externo nao pode ser usado aqui: LISTC (o valor so existe depois da
+ligacao)`.
+
+O `registrosM()` devolve a lista na ordem dos termos. O `+` ou `-` do próprio
+programa entra na `posicaoRelocacao`, que é a posição do primeiro termo com
+endereço local. No `REF6 WORD ENDC-LISTC+LISTA-1` do PROGA, os dois primeiros
+termos são externos e o terceiro é local, então a conta dá:
+
+```
+ENDC   externo  ->  +ENDC                 valor 0
+-LISTC externo  ->  -LISTC                valor 0
++LISTA local    ->  saldo 1, entra na posicao 2      valor 0x40
+-1     numero                             valor -1
+resultado: valor 3F, relativos 1, registrosM() = [+ENDC, -LISTC, +]
+```
+
+É a mesma ordem dos três M do `REF6` na Fig. 3.9 do Beck (`+ENDC`, `-LISTC`,
+`+PROGA`, em `00005A`). Foi por causa dessa ordem que guardei a posição em vez
+de pôr o `+` sempre no fim. Conferi as expressões do PROGA com o código:
+
+| Expressão | Valor | `registrosM()` |
+|---|---|---|
+| `LISTB+4` | `4` | `[+LISTB]` |
+| `ENDA-LISTA+LISTC` | `14` | `[+LISTC]` |
+| `ENDC-LISTC-10` | `FFFFF6` | `[+ENDC, -LISTC]` |
+| `ENDC-LISTC+LISTA-1` | `3F` | `[+ENDC, -LISTC, +]` |
+| `ENDA-LISTA-ENDB+LISTB` | `14` | `[-ENDB, +LISTB]` |
+| `LISTB-LISTA` | `FFFFC0` | `[+LISTB, -]` |
+
+Um programa sem `EXTREF` dá exatamente o mesmo resultado de antes. Sem nenhum
+símbolo externo, a lista fica vazia, o saldo só pode ser 0 ou 1 e as mensagens
+de erro são as da Etapa 2. O `relativo` continua existindo com o mesmo
+significado, então a `Passagem1`, a `Passagem2` e o `Codificador` que estão no
+repositório não precisaram mudar.
+
+**D3: a TSG.** A `TabelaSimbolosGlobais` é a mesma ideia da tabela de símbolos
+do montador, um nível acima. No montador, a tabela liga cada rótulo ao valor
+dele dentro de um programa. No ligador, a TSG liga cada símbolo externo ao
+endereço dele no programa ligado, juntando todos os módulos. A regra do nome
+repetido também é a mesma: o `inserir` privado recusa um nome que já está na
+tabela.
+
+O nome de cada módulo entra pelo `definirModulo`, sem precisar de `EXTDEF`,
+como diz o Beck na seção 2.3.5. É isso que deixa o PRINC do teste 2 fazer
+`+JSUB SOMAV`, onde `SOMAV` é o nome do outro módulo. O `tamanho` maior ou
+igual a 0 marca a entrada como módulo, e o mapa de carga usa isso para saber
+qual linha imprimir.
+
+Separei duas mensagens de nome repetido, porque cada uma pede uma correção
+diferente. Se os dois são nomes de módulo, a mensagem é
+`dois modulos com o mesmo nome: DUP1`: o mesmo módulo foi posto duas vezes na
+lista, ou dois módulos têm o mesmo rótulo no `START`. Nos outros casos, a
+mensagem é `simbolo externo duplicado`, com os dois módulos. Ligando o
+`duplicado-1.asm` com o `duplicado-2.asm`, o `VALOR` entra primeiro pelo DUP1 e
+depois pelo DUP2, e a mensagem é
+`simbolo externo duplicado: VALOR (definido em DUP1 e em DUP2)`.
+
+O `buscar` da TSG devolve `null` quando o nome não existe, diferente do
+`buscar` da tabela de símbolos do montador, que lança erro. Fiz assim porque
+quem monta a mensagem de símbolo indefinido é o `Ligador` do João, que sabe em
+qual módulo o símbolo foi usado.
+
+O `mapaDeCarga` imprime a tabela como a da seção 3.2.3 do Beck. No teste,
+preenchi a TSG com as contas da Passagem 1 para os três programas do Beck a
+partir de 4000 (CSADDR 4000, 4063 e 40E2) e o texto saiu assim, igual ao
+livro:
+
+```
+Modulo  Simbolo  Endereco  Tamanho
+PROGA            004000    000063
+        LISTA    004040
+        ENDA     004054
+PROGB            004063    00007F
+        LISTB    0040C3
+        ENDB     0040D3
+PROGC            0040E2    000051
+        LISTC    004112
+        ENDC     004124
+```
+
+O `ErroLigacao` é filho de `RuntimeException`. A TSG lança o erro, mas ele não
+para o ligador: o `Ligador` do João captura cada um e guarda a mensagem numa
+lista, para mostrar todos os erros de uma vez, como o montador faz com o
+`ErroMontagem`.
+
+### Demonstração da parte D
+
+No bloco 3 do vídeo, carrego o `t-fora-do-programa.obj` e mostro a mensagem com
+a linha 4 e o intervalo do programa, explicando que o `ModuloObjeto` confere
+cada T assim que ele é lido. No bloco 4, mostro na listagem do PROGA os
+símbolos do `EXTREF` com o tipo externo e explico o `REF6`
+(`ENDC-LISTC+LISTA-1`): o campo fica `00003F` e a expressão gera os três M,
+na ordem da Fig. 3.9. No bloco 5, mostro o mapa de carga dos três programas do
+Beck com carga em 4000 e a mensagem do DUP1 e DUP2.
+
+### Validação da parte D (29/11/2026)
+
+Os testes foram escritos numa classe descartável, numa pasta temporária fora do
+repositório, compilada com `-cp` apontando para as classes do projeto. Usei o
+JDK 25.0.2 com `javac -encoding UTF-8` (o `java` do sistema é um JRE 21, sem
+`javac`). Depois a classe e os `.class` dela foram apagados. Foram aprovadas 54
+verificações:
+
+- **TabelaSimbolos (6):** `definirExterno` marca o símbolo como externo, com
+  valor 0 e absoluto; um símbolo comum fica com `externo` falso; o construtor de
+  4 parâmetros dá `externo` falso; nome repetido entre externo e local, nos dois
+  sentidos, dá `simbolo duplicado` com a linha da primeira definição.
+- **Expressao (25):** `ENDC-LISTC+LISTA-1` com valor `3f`, `relativos` 1 e
+  `[+ENDC, -LISTC, +]`; `avaliar("LISTC+1")` lançando
+  `simbolo externo nao pode ser usado aqui: LISTC (o valor so existe depois da
+  ligacao)`; as oito expressões do PROGA (as seis da tabela acima, mais
+  `ENDA-LISTA` e `LISTA`); saldo -1 no `LISTB-LISTA`; sinal inicial em
+  `-LISTB`; externo multiplicado, externo dividido e saldo 2 com externo dando
+  erro; e, sem externo, os resultados e as mensagens da Etapa 2 (`ENDA-LISTA`,
+  `LISTA+TAM*2`, `*`, `LISTA+ENDA`, `-LISTA`, `LISTA*2`, divisão por zero e o
+  construtor `Valor(int, boolean)`).
+- **TabelaSimbolosGlobais (10):** a mensagem do DUP1 e DUP2; `dois modulos com
+  o mesmo nome`; símbolo com o nome de um módulo; `buscar` de nome inexistente
+  dando `null`; `contem`; a entrada original mantida depois do erro; a ordem de
+  `todas()`; o texto exato do mapa de carga do DUP1 e DUP2 e o dos três
+  programas do Beck; e o `ehModulo`.
+- **ModuloObjeto (13):** a mensagem do T fora do programa ERRO2; T dentro do
+  programa sem erro; M fora do programa; `fim()`; T antes do início num
+  programa com `START 1000`; D fora do programa; endereço de execução fora do
+  programa; D valendo o tamanho e E sem endereço passando juntos no `validar`;
+  programa passando de 1 MB; o `ehRelocacao` sem símbolo, com o nome do módulo
+  e com um símbolo externo; e os valores iniciais dos campos (listas vazias,
+  `nome` igual a `""` e `execucao` igual a `null`).
+
+Também compilei o projeto inteiro sem erro e rodei o `MacroConsole` nos 5
+testes de `testes/montador/` e nos 5 de `testes/macros/`, antes e depois das
+mudanças. Nos dois casos o `git status` não mostrou nenhum `.obj` nem `.lst`
+modificado: os 20 arquivos continuam iguais aos do GitHub. As classes dos
+outros integrantes que usam as minhas (o `LeitorObjeto`, o
+`CarregadorRelocador`, o `Ligador` e as mudanças no montador) ainda não estavam
+no repositório nesta data, então o teste delas junto com as minhas fica para a
+integração.
