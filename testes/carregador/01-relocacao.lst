@@ -1,0 +1,33 @@
+Linha  Ender.  Codigo objeto   Fonte
+    1                          . Teste 1 do carregador - o que muda e o que nao muda quando o programa e
+    2                          . carregado em outro endereco. Carregar em 0000 e em 4000: os resultados sao
+    3                          . os mesmos, cada um no seu lugar.
+    4                          .   LDA VALOR (relativo ao PC): nao muda, o deslocamento e o mesmo.
+    5                          .   +JSUB DOBRA (formato 4 com rotulo): muda; registro M de 5 meios-bytes.
+    6                          .   PONT WORD VALOR (palavra com rotulo): muda; registro M de 6 meios-bytes.
+    7                          .   ADD #5 (imediato com numero): nao muda.
+    8  000000                  RELOC    START   0
+    9  000000  03201A                   LDA     VALOR          . A = 21
+   10  000003  4B100018                 +JSUB   DOBRA          . formato 4: endereco inteiro, gera M
+   11  000007  0F2019                   STA     DOBRO          . DOBRO = 42
+   12  00000A  022013                   LDA     @PONT          . PONT guarda o endereco de VALOR: A = 21
+   13  00000D  190005                   ADD     #5             . A = 26
+   14  000010  0F2013                   STA     MAIS5          . MAIS5 = 26
+   15  000013  B420                     CLEAR   L
+   16  000015  4F0000                   RSUB                   . L = 0: fim do programa
+   17  000018  9000            DOBRA    ADDR    A,A            . A = A + A
+   18  00001A  4F0000                   RSUB                   . volta para o endereco guardado em L
+   19  00001D  000015          VALOR    WORD    21
+   20  000020  00001D          PONT     WORD    VALOR          . guarda um endereco: gera M
+   21  000023                  DOBRO    RESW    1
+   22  000026                  MAIS5    RESW    1
+   23  000029                           END     RELOC
+
+Tabela de simbolos
+Simbolo     Valor   Tipo
+RELOC       000000  relativo
+DOBRA       000018  relativo
+VALOR       00001D  relativo
+PONT        000020  relativo
+DOBRO       000023  relativo
+MAIS5       000026  relativo
