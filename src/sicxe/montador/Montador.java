@@ -6,7 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 // Junta as pecas do montador: analisa o fonte, roda as duas passagens e produz o programa objeto e a listagem.
 
@@ -55,8 +57,15 @@ public class Montador {
 
         r.listagem = Listagem.gerar(r.linhas, r.simbolos);
         if (!r.temErros()) {
+            // Registro D: endereco relativo ao comeco do programa, como no Beck.
+            Map<String, Integer> definicoes = new LinkedHashMap<>();
+            for (String nome : p1.getDefinicoesExternas()) {
+                definicoes.put(nome, r.simbolos.buscar(nome).valor - r.enderecoInicial);
+            }
+            // END sem operando (sub-rotina): registro E sem endereco.
+            Integer execucao = p2.endTemOperando() ? r.enderecoExecucao : null;
             r.programaObjeto = ProgramaObjeto.gerar(r.nomePrograma, r.enderecoInicial,
-                    r.tamanhoPrograma, r.enderecoExecucao, r.linhas);
+                    r.tamanhoPrograma, execucao, r.linhas, definicoes, p1.getReferenciasExternas());
         }
         return r;
     }
