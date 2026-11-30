@@ -24,6 +24,7 @@ import javax.swing.table.DefaultTableModel;
 
 import sicxe.macro.MacroMontador;
 import sicxe.maquina.Palavra;
+import sicxe.montador.Listagem;
 import sicxe.montador.Montador;
 import sicxe.montador.TabelaSimbolos;
 
@@ -201,7 +202,7 @@ public class JanelaMontador extends JFrame {
         modeloSimbolos.setRowCount(0);
         for (TabelaSimbolos.Simbolo s : resultado.simbolos.todos()) {
             modeloSimbolos.addRow(new Object[] {
-                s.nome, Palavra.hex(s.valor, 6), s.relativo ? "relativo" : "absoluto", s.linha });
+                s.nome, Palavra.hex(s.valor, 6), Listagem.tipo(s), s.linha });
         }
 
         if (resultado.temErros()) {
