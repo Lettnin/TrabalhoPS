@@ -2061,3 +2061,105 @@ da Seção 7.3. Foram aprovadas 21 verificações:
   indefinido` (`LISTB`, `LISTC`, `ENDC` e `ENDB`, cada um uma vez) e nenhum
   programa ligado; o PROGA duas vezes deu `dois modulos com o mesmo nome:
   PROGA` e os dois `simbolo externo duplicado`.
+
+## 17. Etapa 4 — O símbolo externo no formato 4 e no WORD, e os programas de teste (Eduardo, parte C)
+
+No montador, o `Codificador` e a `Passagem2` passam a aceitar símbolo externo: o campo guarda só a parte da expressão que o montador conhece, e a linha ganha os registros M que dizem ao ligador o que somar ou subtrair ali. A outra metade da parte C são os programas de teste do carregador e do ligador, com os valores esperados. O código é o da versão de referência do grupo (o guia da Etapa 4), sem mudanças.
+
+### Estruturas de dados
+
+Não há estrutura nova; a parte C usa as que o Pedro e o Arthur Trettin acrescentaram:
+
+- o **`Expressao.Valor`** (Pedro): o valor conhecido da expressão, a lista `externos` com o sinal de cada símbolo externo, e o `registrosM()`, que devolve um item por termo que ainda depende de endereço (`+LISTB`, `-LISTA`, ou `+`/`-` para o endereço do próprio programa);
+- a lista **`Linha.registrosM`** (Arthur Trettin): os itens do M de cada linha, na ordem, que o `ProgramaObjeto` transforma nos registros `M^endereco^meios-bytes^+NOME`;
+- os campos que já existiam na `Linha` desde a Etapa 2: `enderecoModificacao` (onde começa o campo a corrigir) e `meiosBytesModificacao` (5 no formato 4, 6 no `WORD`).
+
+### Funções desenvolvidas
+
+| Classe | Método | O que muda na Etapa 4 |
+|---|---|---|
+| `Codificador` | `formato34(...)` | No formato 4, o campo guarda só a parte conhecida (`LISTB+4` → 4), que pode ser negativa com externo (`LISTB-4`); se o valor tem `registrosM()`, a linha ganha o campo de 5 meios-bytes e a lista. No formato 3, símbolo externo é erro: `simbolo externo so no formato 4: use +LDA LISTA`. |
+| `Passagem2` | `processar(...)` | `EXTDEF`, `EXTREF`, `INTDEF` e `INTUSE` não geram código. O `WORD` aceita externo e ganha o campo de 6 meios-bytes. As instruções de formato 3 e 4 avaliam o operando com `avaliarComExternos`. O `END` com operando marca o `endTemOperando`. |
+| `Passagem2` | `valorComExternos(linha)` (privado, novo) | Avalia a expressão aceitando símbolo externo. Só as instruções e o `WORD` usam; `BASE`, `EQU`, `RESB` e as outras diretivas continuam com o `avaliar` antigo, que recusa externo. |
+| `Passagem2` | `endTemOperando()` (novo) | Diz se o `END` tinha operando. Sem operando (uma sub-rotina ou um módulo de dados), o registro E sai sem endereço de execução. |
+
+### Estratégias adotadas
+
+- **Externo só no formato 4.** O endereço de um símbolo de outro módulo não tem relação com o PC nem com a base do módulo que o usa (Beck, seção 2.3.5). O deslocamento de 12 bits do formato 3 não alcança, e o montador não tem como calculá-lo. O endereço de 20 bits do formato 4 sim. Por isso o montador recusa `LDA LISTA` com `LISTA` externo e já diz o que fazer.
+- **O campo guarda a parte conhecida.** Em `+LDT LISTB+4` fica 4 no campo (`77100004`), e o M `+LISTB` diz ao ligador para somar o endereço do LISTB. Em `WORD ENDA-LISTA+LISTC` fica 14 (`ENDA-LISTA`, que o montador sabe) e um M `+LISTC`.
+- **Um item de M para cada termo que depende de endereço.** O que decide se a linha ganha M é o `registrosM()` da expressão, não mais o "relativo" da Etapa 2. Assim `ENDC-LISTC` (dois externos que se cancelam) ganha dois M e vira número fixo depois de ligado, e `LISTB-LISTA` ganha `+LISTB` e `-PROGA`.
+- **Os programas antigos não mudam.** Num programa sem `EXTDEF` e `EXTREF`, o `registrosM()` de um endereço do programa é `[+]`, que é o mesmo M da Etapa 2. Os 10 `.obj` e as 10 `.lst` de `testes/montador/` e `testes/macros/` saem idênticos.
+- **Testes conferidos contra o livro.** Os três programas do Beck foram escritos para cada linha cair no mesmo endereço da Fig. 3.8: o que o livro omite virou `RESB`. Assim o resultado pode ser comparado registro por registro com a Fig. 3.9 e palavra por palavra com a Fig. 3.10.
+
+### Programas de teste e resultados esperados
+
+Os fontes ficam em `testes/carregador/` e `testes/ligador/`. Os `.lst` e `.obj` ao lado de cada um foram gerados pelo `MacroConsole`. O `MASMAPRG.ASM` e o `LIGADO.OBJ` que os terminais gravam ali não vão para o repositório.
+
+| Teste | O que testa | Comando | Resultado |
+|---|---|---|---|
+| `carregador/01-relocacao` | relocação: formato 4 e `WORD` com rótulo | `CarregadorConsole ... 4000 4020 4023 4026` | `00401D`, 42, 26 |
+| `montador/03-enderecamento` | relocação com `START 1000` e base | `CarregadorConsole ... 4000 4027 402A 402D` | 14, 99, `004030` |
+| `ligador/01-prog{a,b,c}` | o exemplo do Beck | `LigadorConsole -b 4000 ...` e `CarregadorConsole -n LIGADO.OBJ 4000 4054 ...` | mapa da seção 3.2.3; memória da Fig. 3.10 |
+| `ligador/02-*` | programa ligado que roda | `LigadorConsole ...` e `CarregadorConsole LIGADO.OBJ 4000 401E 4021 4024` | 50, 20, 12 |
+| `ligador/03-*` | `INTDEF` e `INTUSE` | `LigadorConsole ...` e `CarregadorConsole LIGADO.OBJ 5000 5010` | 14 |
+
+O teste 1 do carregador dá o mesmo resultado em qualquer endereço; só o `PONT`, que guarda um endereço, muda:
+
+| Carga em | Constante | PONT | DOBRO | MAIS5 |
+|---|---|---|---|---|
+| 0000 | +000000 | `00001D` em 0020 | 42 (`00002A`) em 0023 | 26 (`00001A`) em 0026 |
+| 4000 | +004000 | `00401D` em 4020 | 42 em 4023 | 26 em 4026 |
+
+Os três programas do Beck ligados a partir de 4000 deixam as mesmas cinco expressões com o mesmo valor nos três módulos (Fig. 3.10):
+
+| Referência | Expressão | PROGA | PROGB | PROGC | Valor |
+|---|---|---|---|---|---|
+| REF4 | `ENDA-LISTA+LISTC` | 4054 | 40D3 | 4124 | `004126` |
+| REF5 | `ENDC-LISTC-10` | 4057 | 40D6 | 4127 | `000008` |
+| REF6 | `ENDC-LISTC+LISTA-1` | 405A | 40D9 | 412A | `004051` |
+| REF7 | `ENDA-LISTA-(ENDB-LISTB)` | 405D | 40DC | 412D | `000004` |
+| REF8 | `LISTB-LISTA` | 4060 | 40DF | 4130 | `000083` |
+
+Os 40 registros M dos três módulos viram 10 no programa ligado: só os campos que ainda guardam um endereço.
+
+O teste 2 dá TOTAL = 50, ULTIMO = 20 e TAMVET = 12 em qualquer endereço de carga (0000, 4000, 7000), sempre em `+01E`, `+021` e `+024`, depois de 30 instruções.
+
+### Testes de erro
+
+A primeira linha de cada arquivo traz a mensagem esperada.
+
+**`testes/carregador/erros/`** (rodar com `CarregadorConsole arquivo 0`). São `.obj` escritos à mão: é o único jeito de ter um programa objeto errado, porque o montador nunca gera um.
+
+| Arquivo | Mensagem |
+|---|---|
+| `t-antes-do-h.obj` | `linha 2: registro T antes do registro H` |
+| `t-fora-do-programa.obj` | `linha 4: registro T de 000003 a 000005 fora do programa ERRO2 (que vai de 000000 a 000002)` |
+| `hexadecimal-invalido.obj` | `linha 3: valor hexadecimal invalido: G0` |
+| `tamanho-do-t.obj` | `linha 3: o registro T diz 4 bytes, mas traz 6 digitos (seriam 8)` |
+| `falta-e.obj` | `falta o registro E no fim do modulo ERRO5` |
+
+Dois erros do carregador saem de arquivos que já existem:
+
+| Comando | Mensagem |
+|---|---|
+| `CarregadorConsole testes/carregador/01-relocacao.obj 7FF0` | `o programa RELOC (41 bytes) nao cabe na memoria a partir de 007FF0 (a memoria vai ate 007FFF)` |
+| `CarregadorConsole testes/ligador/01-proga.obj 4000` | `o registro M em 000024 usa o simbolo externo LISTB, que so o ligador resolve: ligue os modulos antes de carregar` |
+
+**`testes/ligador/erros/`** (rodar com `LigadorConsole`):
+
+| Arquivo(s) | Mensagem |
+|---|---|
+| `indefinido.asm` | `modulo INDEF: simbolo externo indefinido: NADA` |
+| `duplicado-1.asm duplicado-2.asm` | `simbolo externo duplicado: VALOR (definido em DUP1 e em DUP2)` |
+| `formato3-externo.asm` | `montador (MASMAPRG.ASM), linha 6: simbolo externo so no formato 4: use +LDA LISTA` |
+| `extdef-indefinido.asm` | `montador (MASMAPRG.ASM), linha 3: EXTDEF de simbolo que nao foi definido: TOTAL` |
+
+Os dois primeiros são do ligador: os módulos montam sem erro, porque o montador não tem como saber o que os outros módulos definem. Os dois últimos são do montador; o ligador só repassa.
+
+### Demonstração da parte C
+
+No montador, montar o `testes/ligador/01-proga.asm` e mostrar na listagem o `REF2 +LDT LISTB+4` com `77100004` (só o 4 no campo) e o `REF4` com `000014`. Depois, montar o `testes/ligador/erros/formato3-externo.asm`: o montador recusa o `LDA LISTA` e pede o `+`; trocando para `+LDA`, monta sem erro. No ligador, ligar os três módulos do teste 2 e carregar: TOTAL = 50.
+
+### Validação da parte C (30/11/2026)
+
+Com o `Codificador` e a `Passagem2` no lugar, e o código das outras partes como está no guia, o repositório compila por inteiro. Os 10 `.obj` e as 10 `.lst` das Etapas 2 e 3 saíram idênticos aos do GitHub. Os três `.obj` do Beck saíram iguais aos da Fig. 3.9, o mapa de carga igual ao da seção 3.2.3, e a memória igual à Fig. 3.10. Os testes 2 e 3 deram os valores da tabela, e cada teste de erro deu a mensagem da primeira linha do seu arquivo.
