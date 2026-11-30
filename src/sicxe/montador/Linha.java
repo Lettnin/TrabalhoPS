@@ -1,5 +1,8 @@
 package sicxe.montador;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import sicxe.maquina.Palavra;
 
 public class Linha {
@@ -24,6 +27,10 @@ public class Linha {
     public int[] codigo = new int[0];       // bytes gerados pela Passagem 2
     public int enderecoModificacao = -1;    // onde comeca o campo a corrigir na relocacao
     public int meiosBytesModificacao;       // 5 no formato 4, 6 no WORD; 0 = sem registro M
+
+    // Etapa 4: um registro M para cada item, na ordem: "+LISTB" ou "-LISTA"
+    // (simbolo externo) e "+" ou "-" (o endereco do proprio programa).
+    public List<String> registrosM = new ArrayList<>();
 
     public String erro;             // null se a linha esta certa
 
