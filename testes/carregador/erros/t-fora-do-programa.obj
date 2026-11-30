@@ -1,0 +1,5 @@
+. Erro esperado: linha 4: registro T de 000003 a 000005 fora do programa ERRO2 (que vai de 000000 a 000002)
+H^ERRO2 ^000000^000003
+T^000000^03^4F0000
+T^000003^03^4F0000
+E^000000

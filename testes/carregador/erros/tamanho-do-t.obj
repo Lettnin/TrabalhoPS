@@ -1,0 +1,4 @@
+. Erro esperado: linha 3: o registro T diz 4 bytes, mas traz 6 digitos (seriam 8)
+H^ERRO4 ^000000^000004
+T^000000^04^4F0000
+E^000000
