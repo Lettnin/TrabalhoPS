@@ -45,7 +45,7 @@ import sicxe.maquina.Registradores;
 // Com endereco, o carregador relocador poe o programa la e aplica os
 // registros M. Vazio, o programa vai para o endereco do START (constante de
 // relocacao 0), como na carga absoluta. Os .hex da Etapa 1 continuam com o
-// carregador da Etapa 1.
+// carregador da Etapa 1. O botao "Ligador" abre a janela do ligador.
 
 public class JanelaPrincipal extends JFrame {
 
@@ -71,6 +71,7 @@ public class JanelaPrincipal extends JFrame {
     private File ultimoArquivo;   // usado pelo Reset para recarregar o programa
     private Integer ultimoEndereco;          // e no mesmo lugar (null = endereco do START)
     private JanelaMontador janelaMontador;   // criada no primeiro clique em "Montador"
+    private JanelaLigador janelaLigador;     // criada no primeiro clique em "Ligador"
 
     public JanelaPrincipal(Memoria mem, Registradores regs, CPU cpu) {
         super("Simulador SIC/XE - Programacao de Sistemas - UFPel");
@@ -98,6 +99,7 @@ public class JanelaPrincipal extends JFrame {
         JButton botaoCarregar = new JButton("Carregar programa");
         JButton botaoReset = new JButton("Reset");
         JButton botaoMontador = new JButton("Montador");
+        JButton botaoLigador = new JButton("Ligador");
         campoEndereco.setToolTipText("Endereco de carga em hexadecimal (vazio = o do START)");
 
         botaoCarregar.addActionListener(e -> escolherArquivo());
@@ -116,6 +118,7 @@ public class JanelaPrincipal extends JFrame {
         });
         botaoReset.addActionListener(e -> reset());
         botaoMontador.addActionListener(e -> abrirMontador());
+        botaoLigador.addActionListener(e -> abrirLigador());
         velocidade.addChangeListener(e -> relogio.setDelay(velocidade.getValue()));
 
         JPanel barra = new JPanel();
@@ -126,6 +129,7 @@ public class JanelaPrincipal extends JFrame {
         barra.add(botaoRodar);
         barra.add(botaoReset);
         barra.add(botaoMontador);
+        barra.add(botaoLigador);
         barra.add(Box.createHorizontalStrut(20));
         barra.add(new JLabel("Intervalo (ms):"));
         velocidade.setPreferredSize(new Dimension(160, 30));
@@ -268,6 +272,14 @@ public class JanelaPrincipal extends JFrame {
         }
         janelaMontador.setVisible(true);
         janelaMontador.toFront();
+    }
+
+    private void abrirLigador() {
+        if (janelaLigador == null) {
+            janelaLigador = new JanelaLigador(this);
+        }
+        janelaLigador.setVisible(true);
+        janelaLigador.toFront();
     }
 
     // Recarrega o ultimo arquivo, no mesmo endereco, para a memoria voltar ao
