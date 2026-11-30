@@ -31,9 +31,17 @@ public final class Listagem {
         sb.append("\nTabela de simbolos\n");
         sb.append("Simbolo     Valor   Tipo\n");
         for (TabelaSimbolos.Simbolo s : simbolos.todos()) {
-            sb.append(String.format("%-10s  %s  %s\n",
-                    s.nome, Palavra.hex(s.valor, 6), s.relativo ? "relativo" : "absoluto"));
+            sb.append(String.format("%-10s  %s  %s\n", s.nome, Palavra.hex(s.valor, 6), tipo(s)));
         }
         return sb.toString();
+    }
+
+    // Etapa 4: o simbolo do EXTREF aparece como externo (valor 000000, que
+    // o ligador troca pelo endereco verdadeiro).
+    public static String tipo(TabelaSimbolos.Simbolo s) {
+        if (s.externo) {
+            return "externo";
+        }
+        return s.relativo ? "relativo" : "absoluto";
     }
 }
