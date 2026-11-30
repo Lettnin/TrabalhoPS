@@ -1513,3 +1513,150 @@ outros integrantes que usam as minhas (o `LeitorObjeto`, o
 `CarregadorRelocador`, o `Ligador` e as mudanças no montador) ainda não estavam
 no repositório nesta data, então o teste delas junto com as minhas fica para a
 integração.
+
+## 14. Etapa 4 — O endereço de carga e a janela do ligador (Arthur Gausmann, parte G)
+
+Na Etapa 4 a minha parte são as janelas. A janela do simulador ganhou o campo
+**Carga em**, que escolhe em que endereço um `.obj` vai ficar na memória, e o
+botão **Ligador**. A janela nova, a `JanelaLigador`, junta vários módulos num
+programa só e manda esse programa para o simulador. Na janela do montador, a
+tabela de símbolos passou a mostrar o tipo "externo". As janelas não calculam
+nada: só chamam o carregador relocador e o ligador e mostram o resultado. Parti
+da versão de referência do guia do grupo, sem mudanças.
+
+### Estruturas de dados
+
+**JanelaPrincipal** (campos novos)
+
+| Campo | Tipo | Para que serve |
+|---|---|---|
+| `relocador` | `CarregadorRelocador` | o carregador relocador da parte E, usado para os `.obj` |
+| `campoEndereco` | `JTextField` | o endereço de carga em hexadecimal; vazio quer dizer o endereço do `START` |
+| `ultimoEndereco` | `Integer` | o endereço da última carga, para o **Reset** recarregar no mesmo lugar (`null`: endereço do `START`) |
+| `janelaLigador` | `JanelaLigador` | criada no primeiro clique em **Ligador** |
+
+**JanelaLigador**
+
+| Campo | Tipo | Para que serve |
+|---|---|---|
+| `simulador` | `JanelaPrincipal` | a janela que recebe o programa ligado |
+| `arquivos`, `listaModulos` | `DefaultListModel<File>`, `JList<File>` | os módulos (`.asm` ou `.obj`) na ordem em que vão ficar na memória |
+| `campoEndereco` | `JTextField` | o endereço de carga, começando em `4000` |
+| `mapaDeCarga`, `programaLigado`, `objetosDosModulos` | `JTextArea` | as três abas: a TSG, o `.obj` gerado pelo ligador e o `.obj` de cada módulo |
+| `mensagens` | `JTextArea` | o resumo em verde ou os erros em vermelho |
+| `resultado` | `Ligador.Resultado` | a última ligação sem erro, usada pelo **Carregar no simulador**; `null` quando a lista muda |
+| `pasta` | `File` | a última pasta aberta (começa em `testes/ligador`) |
+
+### Funções desenvolvidas
+
+**JanelaPrincipal**
+
+| Método | O que faz |
+|---|---|
+| `carregarArquivo(File arquivo)` | Lê o campo **Carga em** e chama o de baixo. É o que o botão **Carregar programa** e a janela do montador chamam. |
+| `carregarArquivo(File arquivo, Integer endereco)` | `.obj`: carrega pelo `CarregadorRelocador` no endereço dado (`null`: o `inicio` do registro H, constante 0). `.hex`: carregador da Etapa 1, como antes. Escreve o resumo no histórico (endereço montado, endereço de carga, constante, registros M, bytes e PC). |
+| `enderecoDeCarga()` | Converte o texto do campo para número; vazio dá `null`, texto que não é hexadecimal dá `ErroExecucao`. |
+| `comSinal(int valor)` | Escreve a constante de relocação com sinal (`+004000`). |
+| `reset()` | Agora recarrega o último arquivo no último endereço, mesmo que o campo tenha mudado. |
+| `abrirLigador()` | Ação do botão **Ligador**: cria a `JanelaLigador` no primeiro clique e nos seguintes só a mostra de novo. |
+
+**JanelaLigador**
+
+| Método | O que faz |
+|---|---|
+| `JanelaLigador(simulador)` | Monta a tela: botões em cima, lista de módulos à esquerda, abas à direita e mensagens embaixo. |
+| `adicionar()` | Escolhe um ou mais arquivos e os põe no fim da lista. |
+| `remover()`, `mover(int sentido)` | Tira o módulo selecionado ou o sobe e desce na lista (a ordem da lista é a ordem na memória). |
+| `invalidar()` | Chamado a cada mudança na lista: descarta a última ligação e desabilita o **Carregar no simulador**. |
+| `ligar()` | Lê os módulos pelo `LeitorModulos` (parte F), mostra o objeto de cada um, liga com o `Ligador` (parte E) a partir do endereço do campo e mostra o mapa de carga e o programa ligado. Com erro, mostra a lista em vermelho e não gera o programa. |
+| `carregarNoSimulador()` | Grava o programa ligado como `LIGADO.OBJ` na pasta temporária e chama `simulador.carregarArquivo(arquivo, endereco)`. |
+| `enderecoDoCampo()` | Converte o campo para número; texto inválido dá `ErroExecucao`. |
+| `mostrarMensagem(texto, cor)` | Escreve na área de mensagens com a cor dada. |
+
+**JanelaMontador** (mudança)
+
+| Método | O que faz |
+|---|---|
+| `montar()` | A coluna de tipo da tabela de símbolos vem do `Listagem.tipo` (parte A), que mostra "relativo", "absoluto" ou "externo". |
+
+### Estratégias adotadas
+
+- **Um campo só para o endereço de carga.** O **Carregar programa** e o
+  **Carregar no simulador** da janela do montador usam o mesmo campo, porque a
+  janela do montador chama o `carregarArquivo(File)`, que lê o campo. A janela
+  do montador não precisou mudar para carregar em outro endereço.
+- **Campo vazio é a carga absoluta.** Sem endereço, o programa vai para o
+  endereço do `START`, com constante 0, e o resultado é o mesmo das Etapas 2 e
+  3. Quem não mexe no campo não vê diferença.
+- **Os `.hex` continuam com o carregador da Etapa 1.** A escolha é pela
+  extensão. O `Carregador` da Etapa 1 não mudou e continua servindo o
+  `TesteConsole`.
+- **A carga segura continua.** O `.obj` é carregado primeiro numa memória de
+  rascunho. Se o arquivo tiver erro (por exemplo, um T fora do programa), a
+  mensagem aparece e a memória de verdade não fica com o programa pela metade.
+- **O Reset recarrega no mesmo endereço.** O endereço da carga fica guardado em
+  `ultimoEndereco`. Mudar o campo depois de carregar só vale para a próxima
+  carga, e o **Reset** volta ao estado de antes de rodar.
+- **A janela do ligador liga já no endereço de carga.** É o carregador-ligador
+  dos slides: o mapa de carga mostra os endereços de verdade (com 4000 e os
+  três programas do Beck, igual à seção 3.2.3). O programa ligado continua
+  relocável, então mudar o campo depois de ligar e carregar em outro endereço
+  também funciona: o relocador aplica os M do programa ligado.
+- **A ponte continua sendo o `.obj`.** Como na Etapa 2, a janela do ligador não
+  mexe na memória: grava o `LIGADO.OBJ` na pasta temporária e chama o mesmo
+  `carregarArquivo` do simulador. A pasta temporária evita sobrescrever arquivos
+  de `testes/`.
+- **"Carregar no simulador" só depois de ligar sem erros.** O botão começa
+  desabilitado, liga depois de uma ligação sem erro e desliga a cada mudança na
+  lista, porque a ligação anterior deixa de valer.
+- **Os erros aparecem todos de uma vez.** O `Ligador` guarda os erros numa lista
+  sem parar; a janela mostra a contagem e cada mensagem, e o mapa de carga
+  aparece mesmo assim, com os símbolos que foram definidos.
+- **Abas e uma janela só, escondida ao fechar**, como a janela do montador.
+
+### Demonstração da parte G
+
+No bloco 1 do vídeo, mostro o simulador com o campo **Carga em** e o botão
+**Ligador**. No bloco 2, carrego o `testes/carregador/01-relocacao.obj` com o
+campo vazio (vai para 0) e depois com 4000: o histórico mostra a constante
+`+004000` e os 2 registros M, e o **Rodar** termina com `00002A` em 4023. No
+bloco 6, abro o **Ligador**, adiciono `02-princ.asm`, `02-somav.asm` e
+`02-dados.asm`, ligo em 4000, mostro as três abas e clico em **Carregar no
+simulador**: o programa roda e deixa TOTAL = 50 em 401E.
+
+### Validação da parte G (30/11/2026)
+
+Compilação de todos os fontes com `javac -encoding UTF-8` (OpenJDK 17). Como o
+`CarregadorRelocador`, o `Ligador`, o `LeitorModulos`, o `ProgramaObjeto` novo e
+as mudanças da `Listagem`, do `Codificador` e da `Passagem2` ainda não estavam
+no GitHub nesta data, montei uma cópia do projeto numa pasta temporária, fora
+do repositório, com essas classes tiradas da versão de referência do guia, e os
+programas de teste do ligador da Seção 7 do guia. O teste foi uma classe
+descartável que cria a `JanelaPrincipal` e a `JanelaLigador` e chama os métodos
+dos botões. Todas as verificações passaram:
+
+- **Carga em 4000:** o `01-relocacao.obj` é carregado com
+  `Programa RELOC carregado em 004000 (montado em 000000, constante de relocacao +004000, 2 registro(s) M aplicado(s)), 35 bytes. PC inicial = 004000`;
+  depois de rodar, mem[`004020`] = `00401D`, mem[`004023`] = 42 e
+  mem[`004026`] = 26;
+- **Reset:** com o campo mudado para 7000, o **Reset** recarrega em 4000;
+- **campo vazio:** o mesmo `.obj` vai para `000000`, com constante `+000000`;
+- **`.hex`:** o `testes/01-soma.hex` continua com o carregador da Etapa 1
+  (`Programa carregado: 01-soma.hex (12 bytes)`);
+- **ligador, Beck em 4000:** o mapa de carga é igual ao da seção 3.2.3
+  (PROGA em 004000, PROGB em 004063, PROGC em 0040E2, ENDC em 004124), a
+  mensagem é
+  `Ligado sem erros: 3 modulo(s), de 004000 a 004132 (307 bytes), 10 registro(s) M para a carga, execucao em 004020.`,
+  e depois do **Carregar no simulador** mem[`004054`] = `004126` e
+  mem[`004130`] = `000083`;
+- **ligador, teste 2 em 7000:** depois de carregar e rodar, TOTAL = 50 em
+  701E, ULTIMO = 20 em 7021 e TAMVET = 12 em 7024
+  (`Execucao encerrada por RSUB apos 30 instrucoes.`);
+- **erro:** só o PROGA na lista dá
+  `4 erro(s). O programa ligado nao foi gerado.` com
+  `modulo PROGA: simbolo externo indefinido: LISTB` e os outros três;
+- **janela do montador:** montando o PROGA, a tabela de símbolos mostra
+  `LISTB`, `ENDB`, `LISTC` e `ENDC` como "externo"; o `05-copia-texto.asm`
+  continua montando igual, com os símbolos relativos.
+
+Nenhum arquivo de `testes/` do repositório foi alterado.
