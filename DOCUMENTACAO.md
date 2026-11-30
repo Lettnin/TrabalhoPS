@@ -1660,3 +1660,128 @@ dos botões. Todas as verificações passaram:
   continua montando igual, com os símbolos relativos.
 
 Nenhum arquivo de `testes/` do repositório foi alterado.
+
+## 15. Etapa 4 — O campo do registro M e as diretivas externas (Samuel, parte A)
+
+Na Etapa 4 a minha parte tem dois pedaços. No carregador, o `ErroCarga` e a
+`Relocacao`, do pacote `sicxe.carregador`: a soma dentro do campo de um registro
+M, que o carregador relocador usa para corrigir os endereços e o ligador usa
+para somar o endereço dos símbolos externos. No montador, as diretivas `EXTDEF`
+e `EXTREF` (e `INTDEF`/`INTUSE`, a notação dos slides), na `Diretivas` e na
+`Passagem1`, e o tipo "externo" na listagem. As ideias vêm dos slides "04 -
+Projetos de computadores 1 - Ligadores 1" do professor (carregador relocador e
+identificação explícita dos símbolos) e do Beck: as seções 2.2.2 e 3.2.1 para o
+registro M e a seção 2.3.5 para o `EXTDEF`, o `EXTREF` e os registros D e R. A
+implementação parte de uma versão de referência do grupo, montada a partir
+desse material; ela foi conferida e testada, e os cuidados que encontramos
+estão descritos nas estratégias abaixo.
+
+### Estruturas de dados
+
+**ErroCarga** é uma exceção filha do `ErroExecucao`, lançada por quem encontra
+um erro ao ler ou carregar um programa objeto: registro mal formado, programa
+que não cabe na memória, referência externa que só o ligador resolve. É filha do
+`ErroExecucao` porque o carregador da Etapa 1 já avisava os erros de carga com
+ele, e a janela do simulador já sabe mostrar.
+
+**O campo de um registro M.** A `Relocacao` não guarda estado: é uma classe só
+de métodos. O que ela manipula é o campo que o registro M descreve, pelo
+endereço do primeiro byte e pelo tamanho em meios-bytes (um meio-byte é um
+dígito hexadecimal, 4 bits). Dele saem dois números:
+
+| Registro M | Campo | Bytes lidos | Máscara | O que fica de fora |
+|---|---|---|---|---|
+| `M^000004^05` (o `+JSUB DOBRA` do teste do carregador) | o endereço de 20 bits do formato 4 | 3, a partir de 0004 | `0FFFFF` | a metade de cima do primeiro byte (`x b p e`) |
+| `M^000020^06` (o `PONT WORD VALOR`) | a palavra inteira | 3, a partir de 0020 | `FFFFFF` | nada |
+
+Os bytes lidos são `(meios-bytes + 1) / 2`, e a máscara tem `4 x meios-bytes`
+bits ligados.
+
+**No montador**, a `Passagem1` ganhou três campos, preenchidos pelas diretivas
+novas e lidos pelo `Montador` para gravar os registros D e R:
+
+| Campo | Tipo | Conteúdo |
+|---|---|---|
+| `definicoesExternas` | `Map<String, Linha>` (`LinkedHashMap`) | cada nome do `EXTDEF` e a linha onde ele apareceu, na ordem do fonte |
+| `referenciasExternas` | `List<String>` | os nomes do `EXTREF`, na ordem do fonte |
+| `primeiraLinhaExterna` | `Linha` | a primeira linha com `EXTDEF` ou `EXTREF`, onde vai o erro de módulo sem nome |
+
+O `LinkedHashMap` guarda a ordem, que é a ordem dos símbolos no registro D, e a
+`Linha` de cada nome serve para o erro aparecer na linha do `EXTDEF`, e não no
+fim do programa. A `Diretivas` ganhou a constante `TAMANHO_NOME_EXTERNO = 6`.
+
+### Funções desenvolvidas
+
+| Classe | Método ou construtor | Responsabilidade |
+|---|---|---|
+| `ErroCarga` | `ErroCarga(String mensagem)` | Cria o erro com a mensagem que o leitor, o carregador ou a janela mostram. |
+| `Relocacao` | `bytesDoCampo(int meiosBytes)` | Quantos bytes o campo ocupa: 5 ou 6 meios-bytes dão 3 bytes. |
+| `Relocacao` | `lerCampo(Memoria mem, int endereco, int meiosBytes)` | Lê os bytes do campo e devolve só o valor de dentro dele. |
+| `Relocacao` | `somarNoCampo(Memoria mem, int endereco, int meiosBytes, int valor)` | Soma `valor` (que pode ser negativo) ao campo, com a conta feita só dentro dele: o vai-um que passa do campo é descartado e o que está fora do campo não muda. |
+| `Relocacao` | `mascara(int meiosBytes)` e `validar(int meiosBytes)` (privados) | A máscara do campo, e a conferência de que ele tem de 1 a 6 meios-bytes; senão, `ErroCarga`. |
+| `Diretivas` | `listaExterna(String operando)` | Separa a lista do `EXTDEF` ou do `EXTREF` (`LISTA,ENDA` dá `[LISTA, ENDA]`), confere cada nome e recusa nome repetido. |
+| `Diretivas` | `validarNomeExterno(String nome)` | Letra no começo, depois só letras e dígitos, e no máximo 6 caracteres. |
+| `Passagem1` | `referenciar(Linha linha, String op)` (privado) | `EXTREF LISTB,ENDB` ou `LISTB INTUSE`: cada nome entra na tabela de símbolos como externo, pelo `definirExterno` do Pedro, com valor 0. |
+| `Passagem1` | `definirExternos(Linha linha, String op)` (privado) | `EXTDEF LISTA,ENDA` ou `INTDEF LISTA`: guarda cada nome com a linha, para conferir no fim. |
+| `Passagem1` | `validarExternos()` (privado) | No fim da passagem: cada nome do `EXTDEF` tem que existir, ser um endereço deste programa e não ser externo; e um módulo com `EXTDEF` ou `EXTREF` precisa de nome com até 6 caracteres. |
+| `Passagem1` | `getDefinicoesExternas()` e `getReferenciasExternas()` | As duas listas, para o `Montador` gravar os registros D e R. |
+| `Listagem` | `tipo(Simbolo s)` | O tipo que aparece na tabela de símbolos: "externo", "relativo" ou "absoluto". A janela do montador usa o mesmo método. |
+
+### Estratégias adotadas
+
+- **O campo começa no meio do byte.** No formato 4, o registro M aponta o
+  segundo byte da instrução e diz 05: os 5 meios-bytes do endereço de 20 bits.
+  A metade de cima desse byte são os bits `x b p e`, que não podem mudar. Por
+  isso o `somarNoCampo` lê os 3 bytes, separa com a máscara o que é do campo e o
+  que não é, e soma só dentro do campo:
+  `novo = (atual sem o campo) + ((atual + valor) so no campo)`. O `+JSUB DOBRA`
+  do teste do carregador, `4B 10 00 18`, carregado em 4000, vira `4B 10 40 18`:
+  o endereço passa de 00018 para 04018, e o `1` dos bits `x b p e` continua lá.
+- **O vai-um é descartado.** A soma é feita com a máscara, como uma soma da
+  máquina de 20 ou de 24 bits. Isso faz funcionar o valor negativo nos dois
+  sentidos: o programa da Etapa 2 montado em 1000 e carregado em 0 tem constante
+  −1000, e o ligador subtrai endereços (`-LISTA`). Um campo `FFFFF0` somado de
+  20 dá `000010`.
+- **Um método para dois usos.** O carregador relocador soma a constante de
+  relocação no campo; o ligador soma ou subtrai o endereço de um símbolo
+  externo. Os dois chamam o mesmo `somarNoCampo`: o carregador na memória do
+  simulador, e o ligador numa `Memoria` de rascunho, a imagem do programa
+  ligado.
+- **`EXTDEF` e `EXTREF` não ocupam memória nem definem rótulo.** A `Passagem1`
+  trata as duas diretivas antes de definir o rótulo da linha e passa para a
+  linha seguinte, sem mexer no contador de posição. No `INTUSE` o rótulo é o
+  nome do símbolo externo, e não um rótulo do programa.
+- **O `EXTDEF` é conferido no fim da passagem.** O símbolo normalmente é
+  definido depois do `EXTDEF`, que o Beck põe logo depois do `START`. Então a
+  `Passagem1` só guarda os nomes e confere tudo no fim. Os erros vão para a linha
+  do `EXTDEF`: `EXTDEF de simbolo que nao foi definido: TOTAL`, `so enderecos vao
+  no EXTDEF: X e absoluto` e `X esta no EXTREF: nao da para oferecer um simbolo
+  de outro modulo`.
+- **Só endereços no `EXTDEF`.** O registro D do Beck não tem coluna de modo, e o
+  ligador soma o endereço do módulo a todo símbolo do D. Um símbolo absoluto
+  (um `EQU` com número) chegaria errado do outro lado, por isso é recusado.
+- **Nomes com até 6 caracteres.** Os registros H, D e R guardam o nome em 6
+  colunas. Um nome maior seria cortado e poderia virar o nome de outro símbolo.
+  Pelo mesmo motivo, um módulo com `EXTDEF` ou `EXTREF` precisa de um nome curto
+  no `START`: o ligador guarda o nome do módulo na tabela de símbolos globais.
+- **As duas notações.** O montador aceita o `EXTDEF`/`EXTREF` do Beck e o
+  `INTDEF`/`INTUSE` dos slides, como na Etapa 3 aceitou `MACRO` e `MCDEFN`. As
+  duas chegam ao mesmo método: `INTDEF` usa o `definirExternos`, e `LISTB
+  INTUSE` usa o `referenciar` com o nome do rótulo.
+- **Os programas antigos não mudam.** As diretivas novas só entram em ação
+  quando aparecem no fonte. Os 5 programas do montador e os 5 das macros
+  continuam gerando os mesmos `.obj` e `.lst`.
+
+### Demonstração da parte A
+
+No carregador, montar o `testes/carregador/01-relocacao.asm`, mostrar os dois
+registros M na aba Programa objeto (`M^000004^05` e `M^000020^06`) e carregar com
+"Carga em" 4000. Na memória, o `+JSUB` em 4003 fica `4B 10 40 18` e o `PONT` em
+4020 fica `00401D`; depois de rodar, `DOBRO` = 42 em 4023 e `MAIS5` = 26 em 4026.
+
+No montador, montar o `testes/ligador/01-proga.asm`: a tabela de símbolos mostra
+`LISTB`, `ENDB`, `LISTC` e `ENDC` como externos, com valor 000000, e o programa
+objeto tem o registro D (`D^LISTA ^000040^ENDA  ^000054`) e o R
+(`R^LISTB ^ENDB  ^LISTC ^ENDC`). Para o erro, montar o
+`testes/ligador/erros/extdef-indefinido.asm`: a `Passagem1` acusa `linha 3: EXTDEF
+de simbolo que nao foi definido: TOTAL`.
