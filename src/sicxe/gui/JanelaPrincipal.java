@@ -18,8 +18,11 @@ import javax.swing.JScrollPane;
 import javax.swing.JSlider;
 import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.Timer;
 
+import sicxe.carregador.CarregadorRelocador;
+import sicxe.carregador.LeitorObjeto;
 import sicxe.cpu.CPU;
 import sicxe.cpu.Instrucao;
 import sicxe.io.Carregador;
@@ -38,6 +41,12 @@ import sicxe.maquina.Registradores;
 // janela ate o fim do programa. Com o Timer a CPU da um passo a cada X ms
 // e a tela se redesenha entre um passo e outro.
 
+// Etapa 4: o campo "Carga em" escolhe onde um .obj vai ficar na memoria.
+// Com endereco, o carregador relocador poe o programa la e aplica os
+// registros M. Vazio, o programa vai para o endereco do START (constante de
+// relocacao 0), como na carga absoluta. Os .hex da Etapa 1 continuam com o
+// carregador da Etapa 1.
+
 public class JanelaPrincipal extends JFrame {
 
     private static final Color COR_ERRO = new Color(215, 40, 40);
@@ -45,6 +54,8 @@ public class JanelaPrincipal extends JFrame {
     private final Memoria mem;
     private final CPU cpu;
     private final Carregador carregador = new Carregador();
+    private final CarregadorRelocador relocador = new CarregadorRelocador();
+    private final JTextField campoEndereco = new JTextField(6);
 
     private final PainelRegistradores painelRegs;
     private final PainelMemoria painelMem;
@@ -58,6 +69,7 @@ public class JanelaPrincipal extends JFrame {
     private final Timer relogio;
 
     private File ultimoArquivo;   // usado pelo Reset para recarregar o programa
+    private Integer ultimoEndereco;          // e no mesmo lugar (null = endereco do START)
     private JanelaMontador janelaMontador;   // criada no primeiro clique em "Montador"
 
     public JanelaPrincipal(Memoria mem, Registradores regs, CPU cpu) {
@@ -86,6 +98,7 @@ public class JanelaPrincipal extends JFrame {
         JButton botaoCarregar = new JButton("Carregar programa");
         JButton botaoReset = new JButton("Reset");
         JButton botaoMontador = new JButton("Montador");
+        campoEndereco.setToolTipText("Endereco de carga em hexadecimal (vazio = o do START)");
 
         botaoCarregar.addActionListener(e -> escolherArquivo());
         botaoPasso.addActionListener(e -> {
@@ -107,6 +120,8 @@ public class JanelaPrincipal extends JFrame {
 
         JPanel barra = new JPanel();
         barra.add(botaoCarregar);
+        barra.add(new JLabel("Carga em:"));
+        barra.add(campoEndereco);
         barra.add(botaoPasso);
         barra.add(botaoRodar);
         barra.add(botaoReset);
@@ -180,29 +195,71 @@ public class JanelaPrincipal extends JFrame {
     }
 
     // Publico para dar para abrir um programa direto pelo codigo (ex.: em testes).
+    // Usa o endereco do campo "Carga em" (e o que a janela do montador chama).
     public void carregarArquivo(File arquivo) {
+        try {
+            carregarArquivo(arquivo, enderecoDeCarga());
+        } catch (ErroExecucao e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "Erro ao carregar",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    // endereco null: o .obj vai para o endereco do START (constante 0).
+    public void carregarArquivo(File arquivo, Integer endereco) {
         pararRelogio();
         try {
-            // Carrega primeiro numa memoria de rascunho: se o arquivo tiver erro,
-            // a memoria de verdade nao fica com o programa pela metade.
-            carregador.carregar(arquivo, new Memoria(mem.getTamanho()));
-
-            mem.limpar();
-            Carregador.ResultadoCarga r = carregador.carregar(arquivo, mem);
+            int execucao;
+            String resumo;
+            if (arquivo.getName().toLowerCase().endsWith(".obj")) {
+                int destino = endereco != null ? endereco : LeitorObjeto.lerArquivo(arquivo).get(0).inicio;
+                // Carrega primeiro numa memoria de rascunho: se o arquivo tiver erro,
+                // a memoria de verdade nao fica com o programa pela metade.
+                relocador.carregar(arquivo, new Memoria(mem.getTamanho()), destino);
+                mem.limpar();
+                CarregadorRelocador.Resultado r = relocador.carregar(arquivo, mem, destino);
+                execucao = r.enderecoExecucao;
+                resumo = "Programa " + r.nomePrograma + " carregado em " + Palavra.hex(r.enderecoCarga, 6)
+                        + " (montado em " + Palavra.hex(r.enderecoMontado, 6)
+                        + ", constante de relocacao " + comSinal(r.constante) + ", "
+                        + r.modificacoes + " registro(s) M aplicado(s)), " + r.bytesCarregados + " bytes.";
+            } else {
+                carregador.carregar(arquivo, new Memoria(mem.getTamanho()));
+                mem.limpar();
+                Carregador.ResultadoCarga r = carregador.carregar(arquivo, mem);
+                execucao = r.enderecoExecucao;
+                resumo = "Programa carregado: " + arquivo.getName() + " (" + r.bytesCarregados + " bytes).";
+            }
             mem.limparEscritasRecentes();   // a carga nao conta como "escrita da instrucao"
-            cpu.prepararExecucao(r.enderecoExecucao);
+            cpu.prepararExecucao(execucao);
             ultimoArquivo = arquivo;
+            ultimoEndereco = endereco;
 
             log.setText("");
-            log.append("Programa carregado: " + arquivo.getName() + " ("
-                    + r.bytesCarregados + " bytes). PC inicial = "
-                    + Palavra.hex(r.enderecoExecucao, 6) + "\n");
+            log.append(resumo + " PC inicial = " + Palavra.hex(execucao, 6) + "\n");
             painelRegs.guardarEstado();
             atualizarTela();
         } catch (ErroExecucao e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Erro ao carregar",
                     JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    // O endereco digitado no campo "Carga em", em hexadecimal. Vazio: null.
+    private Integer enderecoDeCarga() {
+        String texto = campoEndereco.getText().trim();
+        if (texto.isEmpty()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(texto, 16);
+        } catch (NumberFormatException e) {
+            throw new ErroExecucao("endereco de carga invalido: " + texto + " (use hexadecimal, ex.: 4000)");
+        }
+    }
+
+    private static String comSinal(int valor) {
+        return (valor < 0 ? "-" : "+") + Palavra.hex(Math.abs(valor), 6);
     }
 
     private void abrirMontador() {
@@ -213,13 +270,13 @@ public class JanelaPrincipal extends JFrame {
         janelaMontador.toFront();
     }
 
-    // Recarrega o ultimo arquivo, para a memoria voltar ao estado original.
-    // Sem arquivo carregado nao faz nada: liberar a CPU aqui faria ela sair
-    // executando a memoria vazia (00 00 00 = LDA 0 em modo SIC) sem parar.
+    // Recarrega o ultimo arquivo, no mesmo endereco, para a memoria voltar ao
+    // estado original. Sem arquivo carregado nao faz nada: liberar a CPU aqui
+    // faria ela sair executando a memoria vazia (00 00 00 = LDA 0 em modo SIC).
     private void reset() {
         pararRelogio();
         if (ultimoArquivo != null) {
-            carregarArquivo(ultimoArquivo);
+            carregarArquivo(ultimoArquivo, ultimoEndereco);
         }
     }
 
