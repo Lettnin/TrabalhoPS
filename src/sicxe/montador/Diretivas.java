@@ -1,7 +1,9 @@
 package sicxe.montador;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import sicxe.maquina.Palavra;
@@ -19,13 +21,23 @@ import sicxe.maquina.Palavra;
 //   ORG   e   muda o contador de posicao 
 //   BASE  e   avisa qual valor o registrador B vai ter durante a execucao
 //   NOBASE    desliga o modo base-relativo
+//
+// Etapa 4 (Beck, secao 2.3.5; slides "Ligacao"):
+//   EXTDEF a,b   simbolos deste programa que os outros modulos podem usar
+//   EXTREF a,b   simbolos de outros modulos que este programa usa
+//   INTDEF a     o mesmo que EXTDEF, na notacao dos slides
+//   X INTUSE     o mesmo que EXTREF X, na notacao dos slides (o nome vai no rotulo)
 
 public final class Diretivas {
 
     public static final Set<String> NOMES = new HashSet<>(Arrays.asList(
-            "START", "END", "BYTE", "WORD", "RESB", "RESW", "EQU", "ORG", "BASE", "NOBASE"));
+            "START", "END", "BYTE", "WORD", "RESB", "RESW", "EQU", "ORG", "BASE", "NOBASE",
+            "EXTDEF", "EXTREF", "INTDEF", "INTUSE"));
 
     public static final int TAMANHO_WORD = 3;
+
+    // O registro D e o R guardam o nome em 6 colunas (Beck, secao 2.3.5).
+    public static final int TAMANHO_NOME_EXTERNO = 6;
 
     // O SIC/XE enderece no maximo 1 MB 
     // Reservar mais que isso nao faz sentido, e sem esse limite RESW 715827883 estoura o int do
@@ -36,6 +48,34 @@ public final class Diretivas {
 
     public static boolean ehDiretiva(String operacao) {
         return NOMES.contains(operacao);
+    }
+
+    // "LISTA,ENDA" -> [LISTA, ENDA]. A ordem nao importa (Beck), mas e mantida.
+    public static List<String> listaExterna(String operando) {
+        if (operando == null) {
+            throw new ErroMontagem("falta a lista de simbolos externos (ex.: EXTDEF LISTA,ENDA)");
+        }
+        List<String> nomes = new ArrayList<>();
+        for (String nome : operando.split(",", -1)) {
+            validarNomeExterno(nome);
+            if (nomes.contains(nome)) {
+                throw new ErroMontagem("simbolo repetido na lista: " + nome);
+            }
+            nomes.add(nome);
+        }
+        return nomes;
+    }
+
+    // Letra no comeco, depois letras e digitos, no maximo 6 caracteres.
+    public static void validarNomeExterno(String nome) {
+        if (nome.isEmpty() || !Character.isLetter(nome.charAt(0))
+                || !nome.chars().allMatch(Character::isLetterOrDigit)) {
+            throw new ErroMontagem("nome externo invalido: '" + nome + "'");
+        }
+        if (nome.length() > TAMANHO_NOME_EXTERNO) {
+            throw new ErroMontagem("nome externo com mais de " + TAMANHO_NOME_EXTERNO
+                    + " caracteres: " + nome + " (os registros D e R guardam " + TAMANHO_NOME_EXTERNO + ")");
+        }
     }
 
     // Quantos bytes a constante de um BYTE ocupa.

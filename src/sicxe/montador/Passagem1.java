@@ -1,6 +1,10 @@
 package sicxe.montador;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 public class Passagem1 {
 
     private final TabelaSimbolos simbolos;
@@ -9,6 +13,11 @@ public class Passagem1 {
     private int enderecoInicial = 0;
     private int tamanhoPrograma = 0;
     private Linha linhaEnd;
+
+    // Etapa 4: o que vai nos registros D e R.
+    private final Map<String, Linha> definicoesExternas = new LinkedHashMap<>();   // EXTDEF, na ordem
+    private final List<String> referenciasExternas = new ArrayList<>();           // EXTREF, na ordem
+    private Linha primeiraLinhaExterna;
 
     public Passagem1(TabelaSimbolos simbolos) {
         this.simbolos = simbolos;
@@ -44,6 +53,16 @@ public class Passagem1 {
 
                 if (linha.formato4 && !(TabelaInstrucoes.existe(op) && TabelaInstrucoes.formato(op) == 3)) {
                     throw new ErroMontagem("o '+' so vale para instrucoes de formato 3");
+                }
+
+                // EXTDEF e EXTREF nao ocupam memoria nem definem rotulo.
+                if (op.equals("EXTREF") || op.equals("INTUSE")) {
+                    referenciar(linha, op);
+                    continue;
+                }
+                if (op.equals("EXTDEF") || op.equals("INTDEF")) {
+                    definirExternos(linha, op);
+                    continue;
                 }
 
                 if (op.equals("EQU")) {
@@ -109,6 +128,76 @@ public class Passagem1 {
             }
         }
         tamanhoPrograma = maiorLc - enderecoInicial;
+        validarExternos();
+    }
+
+    // EXTREF LISTB,ENDB (Beck) ou LISTB INTUSE (slides): cada nome entra na
+    // tabela de simbolos como externo, com valor 0.
+    private void referenciar(Linha linha, String op) {
+        List<String> nomes;
+        if (op.equals("INTUSE")) {
+            if (linha.rotulo == null || linha.operando != null) {
+                throw new ErroMontagem("o INTUSE leva o nome do simbolo no rotulo e nada no operando: LISTB INTUSE");
+            }
+            Diretivas.validarNomeExterno(linha.rotulo);
+            nomes = Collections.singletonList(linha.rotulo);
+        } else {
+            if (linha.rotulo != null) {
+                throw new ErroMontagem("o EXTREF nao leva rotulo");
+            }
+            nomes = Diretivas.listaExterna(linha.operando);
+        }
+        for (String nome : nomes) {
+            simbolos.definirExterno(nome, linha.numero);
+            referenciasExternas.add(nome);
+        }
+        if (primeiraLinhaExterna == null) {
+            primeiraLinhaExterna = linha;
+        }
+    }
+
+    // EXTDEF LISTA,ENDA (Beck) ou INTDEF LISTA (slides). Os simbolos
+    // normalmente sao definidos depois, entao so se confere no fim.
+    private void definirExternos(Linha linha, String op) {
+        if (linha.rotulo != null) {
+            throw new ErroMontagem("o " + op + " nao leva rotulo");
+        }
+        for (String nome : Diretivas.listaExterna(linha.operando)) {
+            if (definicoesExternas.containsKey(nome)) {
+                throw new ErroMontagem("simbolo ja esta num EXTDEF: " + nome);
+            }
+            definicoesExternas.put(nome, linha);
+        }
+        if (primeiraLinhaExterna == null) {
+            primeiraLinhaExterna = linha;
+        }
+    }
+
+    // Cada simbolo do EXTDEF tem que ser um endereco deste programa. E o
+    // modulo precisa de nome: o ligador guarda o nome dele na tabela global.
+    private void validarExternos() {
+        for (Map.Entry<String, Linha> e : definicoesExternas.entrySet()) {
+            String nome = e.getKey();
+            String erro = null;
+            if (!simbolos.contem(nome)) {
+                erro = "EXTDEF de simbolo que nao foi definido: " + nome;
+            } else if (simbolos.buscar(nome).externo) {
+                erro = nome + " esta no EXTREF: nao da para oferecer um simbolo de outro modulo";
+            } else if (!simbolos.buscar(nome).relativo) {
+                erro = "so enderecos vao no EXTDEF: " + nome + " e absoluto";
+            }
+            if (erro != null && e.getValue().erro == null) {
+                e.getValue().erro = erro;
+            }
+        }
+        if (primeiraLinhaExterna != null && primeiraLinhaExterna.erro == null) {
+            if (nomePrograma.isEmpty()) {
+                primeiraLinhaExterna.erro = "modulo com EXTDEF ou EXTREF precisa de nome: ponha um rotulo no START";
+            } else if (nomePrograma.length() > Diretivas.TAMANHO_NOME_EXTERNO) {
+                primeiraLinhaExterna.erro = "o nome do modulo, " + nomePrograma + ", tem mais de "
+                        + Diretivas.TAMANHO_NOME_EXTERNO + " caracteres (o registro H guarda 6)";
+            }
+        }
     }
 
     // O operando do START e o unico numero em hexadecimal (como no Beck).
@@ -141,5 +230,13 @@ public class Passagem1 {
 
     public Linha getLinhaEnd() {
         return linhaEnd;
+    }
+
+    public List<String> getDefinicoesExternas() {
+        return new ArrayList<>(definicoesExternas.keySet());
+    }
+
+    public List<String> getReferenciasExternas() {
+        return referenciasExternas;
     }
 }
