@@ -1785,3 +1785,279 @@ objeto tem o registro D (`D^LISTA ^000040^ENDA  ^000054`) e o R
 (`R^LISTB ^ENDB  ^LISTC ^ENDC`). Para o erro, montar o
 `testes/ligador/erros/extdef-indefinido.asm`: a `Passagem1` acusa `linha 3: EXTDEF
 de simbolo que nao foi definido: TOTAL`.
+
+## 16. Etapa 4 — O carregador relocador e o ligador (João, parte E)
+
+Na Etapa 4 a minha parte são as duas classes que fazem o trabalho de verdade
+com o programa objeto: o `CarregadorRelocador`, do pacote `sicxe.carregador`,
+que põe um programa em qualquer endereço da memória e corrige os campos que
+dependem disso, e o `Ligador`, do pacote `sicxe.ligador`, que junta vários
+módulos montados separadamente num programa só, nas duas passagens. As ideias
+vêm dos slides "04 - Projetos de computadores 1 - Ligadores 1" do professor
+(carregador relocador e o algoritmo do ligador em duas passagens) e do Beck:
+a seção 3.2.1 para o relocador, a seção 3.2.3 e a Fig. 3.11 para as duas
+passagens e a seção 3.4.1 para o programa ligado (o "linkage editor"). A
+implementação parte de uma versão de referência do grupo, montada a partir
+desse material; ela foi conferida e testada, e os cuidados estão descritos nas
+estratégias abaixo.
+
+As duas classes são onde as peças dos outros se encontram, pelo contrato da
+Seção 3.2 do guia: o `LeitorObjeto` (Victor) lê o arquivo, o `ModuloObjeto`
+(Pedro) guarda os registros já validados, a `Relocacao` (Samuel) soma no campo
+do registro M, a `TabelaSimbolosGlobais` (Pedro) guarda os endereços dos
+símbolos externos e o `EscritorObjeto` (Victor) escreve o programa ligado.
+
+### Estruturas de dados
+
+**CarregadorRelocador.Resultado** (classe interna pública) é o resumo de uma
+carga, que o terminal e a janela do simulador mostram:
+
+| Campo | Tipo | Conteúdo |
+|---|---|---|
+| `nomePrograma` | `String` | o nome do registro H |
+| `enderecoMontado` | `int` | o endereço do `START` (registro H) |
+| `enderecoCarga` | `int` | onde o programa foi colocado |
+| `constante` | `int` | a constante de relocação: `enderecoCarga - enderecoMontado` (pode ser negativa) |
+| `tamanho` | `int` | o tamanho do registro H |
+| `enderecoExecucao` | `int` | onde a execução começa, já relocado |
+| `bytesCarregados` | `int` | quantos bytes vieram dos registros T |
+| `modificacoes` | `int` | quantos registros M foram aplicados |
+
+**Ligador.Resultado** (classe interna pública) é tudo o que a ligação produz:
+
+| Campo | Tipo | Conteúdo |
+|---|---|---|
+| `modulos` | `List<ModuloObjeto>` | os módulos, na ordem em que vão para a memória |
+| `enderecos` | `int[]` | o endereço de cada módulo no programa ligado (o CSADDR do Beck) |
+| `tsg` | `TabelaSimbolosGlobais` | a tabela de símbolos globais, que é também o mapa de carga |
+| `ligado` | `ModuloObjeto` | o programa ligado; `null` se houve erro |
+| `programaObjeto` | `String` | o texto do programa ligado, escrito pelo `EscritorObjeto` (o `LIGADO.OBJ`) |
+| `erros` | `List<String>` | as mensagens de erro de todas as passagens |
+
+O método `temErros()` diz se a lista de erros não está vazia. O
+`LigadorConsole` e a janela do ligador só gravam e carregam o programa ligado
+quando ela está vazia.
+
+**As estruturas da Passagem 2**, locais ao método `passagem2`:
+
+| Estrutura | Tipo | Conteúdo |
+|---|---|---|
+| `imagem` | `Memoria` | uma memória de rascunho onde o programa ligado é montado byte a byte; é a mesma classe da memória do simulador, então o `Relocacao.somarNoCampo` funciona nas duas |
+| `carregado` | `boolean[]` | marca quais bytes da imagem vieram de um registro T; o que não foi marcado era `RESB`/`RESW` e continua sem T no programa ligado |
+| `campos` | `TreeMap<Integer, int[]>` | para cada campo que recebeu algum M: endereço no programa ligado → `{meios-bytes, saldo}`; o `TreeMap` deixa os M do programa ligado em ordem de endereço |
+| `execucao` | `Integer` | o endereço de execução, do último registro E que tem endereço; `null` se nenhum tem |
+
+### Funções desenvolvidas
+
+| Classe | Método | Responsabilidade |
+|---|---|---|
+| `CarregadorRelocador` | `carregar(File arquivo, Memoria mem, int enderecoCarga)` | Lê o arquivo pelo `LeitorObjeto.lerArquivo` e chama o `carregar` de baixo. É o que o terminal e a janela do simulador usam. |
+| `CarregadorRelocador` | `carregar(List<ModuloObjeto> modulos, Memoria mem, int enderecoCarga)` | Confere se há uma seção de controle só, se o programa cabe na memória a partir do endereço de carga e se nenhum M usa símbolo externo; calcula a constante; copia cada T para o endereço do T + constante; aplica cada M com o `somarNoCampo`, somando (ou subtraindo, no M com `-`) a constante; e reloca o endereço de execução. |
+| `Ligador` | `ligar(List<ModuloObjeto> modulos)` | Liga a partir do endereço 0: é o ligador que gera o programa ligado relocável. |
+| `Ligador` | `ligar(List<ModuloObjeto> modulos, int base)` | Liga a partir de `base`: roda a Passagem 1, confere o limite de 1 MB do SIC/XE e roda a Passagem 2. Com `base` igual ao endereço de carga, é o carregador-ligador. |
+| `Ligador` | `passagem1(Resultado r, int base)` (privado) | Lê só os H e os D. Dá a cada módulo o seu CSADDR (o anterior + o tamanho do anterior), põe o nome do módulo e cada símbolo do D na TSG com o endereço somado ao CSADDR, e devolve o tamanho total. Os erros vão para a lista, sem parar. |
+| `Ligador` | `passagem2(Resultado r, int base, int tamanho)` (privado) | Lê os T, os M e os E. Copia os bytes para a imagem, aplica cada M (a constante do módulo ou o endereço da TSG), conta o saldo de cada campo, guarda o endereço de execução e, sem erros, monta o `ModuloObjeto` do programa ligado e o texto dele. |
+| `Ligador` | `textos(Memoria imagem, boolean[] carregado, int de, int ate)` (privado) | Refaz os registros T do programa ligado a partir da imagem: um T para cada trecho contínuo de bytes carregados, com no máximo 30 bytes, como o montador faz. |
+
+### Estratégias adotadas
+
+**E1 — O relocador em uma passagem, conferindo antes de escrever.** O
+carregador relocador do Beck é de uma passagem só, e o nosso também. Mas antes
+de escrever qualquer byte, ele confere tudo o que pode dar errado: se o arquivo
+tem uma seção de controle só, se o programa cabe na memória a partir do
+endereço de carga e se nenhum M tem símbolo de outro módulo. Assim, um programa
+com erro não deixa a memória pela metade. Depois vêm as três etapas:
+
+```
+constante = endereco de carga - endereco do START       (4000 - 0000 = +4000)
+T^000000^...   cada byte vai para (endereco do T + constante)
+M^000004^05    soma a constante no campo em (endereco de carga + 000004)
+E^000000       a execucao comeca em (000000 + constante) = 4000
+```
+
+O endereço do M é relativo ao começo do programa (como no Beck), então o campo
+fica em `enderecoCarga + md.endereco`, sem precisar da constante. O do T e o do
+E são os que o montador calculou, contando o `START`, então recebem a
+constante. A constante pode ser negativa: o `03-enderecamento` da Etapa 2,
+montado em 1000 e carregado em 0, tem constante −1000, e a soma com o vai-um
+descartado (da `Relocacao`) dá o endereço certo.
+
+**E2 — O relocador recusa o que só o ligador resolve.** Um M com o nome de
+outro módulo (`+LISTB`) não tem valor sem a TSG. Em vez de carregar o programa
+com o campo errado, o relocador para com `o registro M em 000024 usa o simbolo
+externo LISTB, que so o ligador resolve: ligue os modulos antes de carregar`. O
+M sem símbolo (o da Etapa 2) e o M com o nome do próprio programa (`+PROGA`, o
+do programa ligado) são relocação, e o `ModuloObjeto.ehRelocacao` (Pedro) diz
+qual é qual. Pelo mesmo motivo, um arquivo com várias seções de controle tem
+que passar pelo ligador antes.
+
+**E3 — As duas passagens do ligador.** É o algoritmo dos slides ("Algoritmo do
+Ligador em duas passagens") e da Fig. 3.11 do Beck. Um módulo pode usar um
+símbolo de um módulo que vem depois dele (o PROGA usa o `LISTC`, do PROGC, que
+é o último), então só depois de ler todos os D dá para saber todos os
+endereços. É a mesma razão das duas passagens do montador da Etapa 2.
+
+| Passagem | Lê | Faz |
+|---|---|---|
+| 1 | H e D | CSADDR de cada módulo; nome do módulo e símbolos do D na TSG, com o endereço + CSADDR |
+| 2 | T, M e E | bytes na imagem; cada M aplicado; saldo de cada campo; endereço de execução; programa ligado |
+
+Com os três programas do Beck e base 4000, a Passagem 1 dá exatamente o mapa
+de carga da seção 3.2.3 do livro:
+
+```
+Modulo  Simbolo  Endereco  Tamanho
+PROGA            004000    000063
+        LISTA    004040
+        ENDA     004054
+PROGB            004063    00007F
+        LISTB    0040C3
+        ENDB     0040D3
+PROGC            0040E2    000051
+        LISTC    004112
+        ENDC     004124
+```
+
+**E4 — Os dois tipos de M na Passagem 2.** Cada módulo tem a sua constante,
+`CSADDR - START`. Para cada M:
+
+- **relocação** (sem símbolo, ou com o nome do próprio módulo): soma a
+  constante do módulo, como o relocador faria;
+- **ligação** (símbolo externo): soma ou subtrai o endereço do símbolo, tirado
+  da TSG. Se o símbolo não está lá, é `modulo PROGA: simbolo externo
+  indefinido: LISTB`.
+
+O `REF4` (`ENDA-LISTA+LISTC`) dos três módulos chega ao mesmo valor por
+caminhos diferentes, como na Fig. 3.10(b) do Beck:
+
+| Módulo | No campo depois da montagem | Registros M | Depois da ligação (base 4000) |
+|---|---|---|---|
+| PROGA | `000014` | `+LISTC` | `000014 + 4112 = 004126` |
+| PROGB | `000000` | `+ENDA -LISTA +LISTC` | `0 + 4054 - 4040 + 4112 = 004126` |
+| PROGC | `000030` | `+ENDA -LISTA +PROGC` | `30 + 4054 - 4040 + 40E2 = 004126` |
+
+**E5 — O saldo de cada campo: o programa ligado continua relocável.** O
+programa ligado também precisa poder ir para qualquer lugar, então o ligador
+precisa saber quais campos ainda guardam um endereço depois de ligar. Todo
+símbolo da TSG é um endereço (o Samuel só aceita endereços no `EXTDEF`), então
+cada M soma +1 ou −1 ao saldo do campo:
+
+| Campo | Registros M | Saldo | No programa ligado |
+|---|---|---|---|
+| `REF4 = ENDA-LISTA+LISTC` (PROGB) | `+ENDA -LISTA +LISTC` | +1 | ainda é um endereço: ganha `M^...^06^+PROGA` |
+| `REF5 = ENDC-LISTC-10` (PROGA) | `+ENDC -LISTC` | 0 | virou número fixo (8): não ganha M |
+| `REF8 = LISTB-LISTA` (PROGA) | `+LISTB -PROGA` | 0 | número fixo (`000083`) |
+
+Um campo com saldo +1 ganha um M com o nome do programa ligado (que é o nome
+do primeiro módulo), e o relocador soma a constante nele quando o programa
+ligado for carregado. Os 40 registros M dos três módulos do Beck (11 + 15 + 14)
+viram 10 no programa ligado. O campo é identificado pelo endereço no programa
+ligado, e o `TreeMap` deixa os M em ordem de endereço.
+
+**E6 — Os T refeitos a partir da imagem.** Em vez de copiar os T de cada
+módulo para o programa ligado (que ficariam com os bytes antigos, antes dos
+M), o ligador monta o programa inteiro na imagem e depois refaz os T a partir
+dela, com o vetor `carregado`: um T para cada trecho contínuo de bytes que veio
+de algum T, com no máximo 30 bytes, como o montador. O que era `RESB` ou
+`RESW` nos módulos continua sem T, porque é só espaço reservado. A imagem é uma
+`Memoria`, a mesma classe do simulador; por isso o ligador usa o mesmo
+`Relocacao.somarNoCampo` que o relocador, sem precisar saber que a CPU existe.
+
+**E7 — O endereço de execução.** Uma sub-rotina termina com `END` sem
+operando, e o registro E dela sai sem endereço. A execução começa no **último
+E com endereço**, relocado pela constante do módulo dele, como o Beck faz na
+seção 3.2.3. No teste 2, o `SOMAV` e o `DADOS` não têm endereço no E, então a
+execução começa no `PRINC`. Se nenhum módulo tem, começa no início do
+programa ligado. No relocador, um E sem endereço também começa no início do
+programa.
+
+**E8 — Ligador ou carregador-ligador: o endereço base.** O `ligar` recebe o
+endereço base, e com ele faz os dois caminhos da Fig. 3.13 do Beck:
+
+- **base 0** é o ligador (o "linkage editor" da seção 3.4.1): o programa ligado
+  começa em 0, vai para o `LIGADO.OBJ` e o relocador o põe onde quiser. É o que
+  o `LigadorConsole` faz por padrão;
+- **base igual ao endereço de carga** é o carregador-ligador dos slides: o mapa
+  de carga já sai com os endereços de verdade. É o que a janela do ligador faz.
+
+Os dois caminhos dão a mesma memória: ligar em 0 e carregar o `LIGADO.OBJ` em
+4000 deixa as mesmas palavras da Fig. 3.10 que ligar direto em 4000.
+
+**E9 — Erros.** Como no montador e no processador de macros, o ligador **não
+para no primeiro erro**: cada `ErroLigacao` da TSG é guardado na lista e a
+passagem continua, para o usuário ver todos de uma vez. Um símbolo indefinido
+usado em vários campos do mesmo módulo aparece uma vez só. Com qualquer erro,
+o programa ligado não é gerado (`ligado` fica `null`). Já o relocador lança
+`ErroCarga` e para, porque é filho do `ErroExecucao` e a janela do simulador já
+sabe mostrar.
+
+| Erro | Quem acusa | Mensagem |
+|---|---|---|
+| Programa que não cabe | relocador | `o programa PRINC (81 bytes) nao cabe na memoria a partir de 0FFFF0 (a memoria vai ate 007FFF)` |
+| M com símbolo externo | relocador | `o registro M em 000024 usa o simbolo externo LISTB, que so o ligador resolve: ligue os modulos antes de carregar` |
+| Várias seções num arquivo | relocador | `o arquivo tem 2 secoes de controle: ligue com o ligador antes de carregar` |
+| Nenhum módulo | ligador | `nenhum modulo para ligar` |
+| Módulo sem nome | ligador, Passagem 1 | `o modulo 2 nao tem nome (o rotulo do START)` |
+| Nome ou símbolo repetido | TSG (Pedro), na Passagem 1 | `dois modulos com o mesmo nome: PROGA` e `simbolo externo duplicado: VALOR (definido em DUP1 e em DUP2)` |
+| Símbolo que ninguém define | ligador, Passagem 2 | `modulo PROGA: simbolo externo indefinido: LISTB` |
+| Programa grande demais | ligador | `o programa ligado passa do limite de 1 MB do SIC/XE` |
+
+**Reaproveitamento.** O carregador absoluto da Etapa 1 (`sicxe.io.Carregador`)
+não mudou: ele continua carregando os `.hex`. O relocador lê os mesmos `.obj`
+que o montador gera desde a Etapa 2, sem nenhuma mudança neles: com o campo
+"Carga em" vazio, a constante é 0 e a carga é a absoluta. O ligador não lê nem
+escreve texto: recebe `ModuloObjeto` e devolve `ModuloObjeto`, e o formato do
+arquivo fica no `LeitorObjeto` e no `EscritorObjeto`.
+
+### Demonstração da parte E
+
+No relocador, carregar o `testes/carregador/01-relocacao.obj` em 0000 e em
+4000 e mostrar que o `LDA VALOR` continua `03201A` nos dois lugares (relativo
+ao PC), enquanto o `+JSUB DOBRA` e o `PONT` mudam: o campo em 4004 vira 04018 e
+o `PONT` em 4020 vira `00401D`. Depois de rodar, `DOBRO` = 42 em 4023 e
+`MAIS5` = 26 em 4026. Carregar o `03-enderecamento.obj` em 0 para mostrar a
+constante negativa (−1000).
+
+No ligador, ligar os três programas do Beck com base 4000 e mostrar o mapa de
+carga (igual ao da seção 3.2.3); depois, com base 0, mostrar o programa ligado
+com 10 registros M `+PROGA` e explicar o saldo com o `REF4` e o `REF5`.
+Carregar o `LIGADO.OBJ` em 4000 e mostrar que o `REF4` dos três módulos (4054,
+40D3 e 4124) vale `004126`. Para o programa que roda, ligar o teste 2 e
+carregar em 4000 e em 7000: `TOTAL` = 50, `ULTIMO` = 20 e `TAMVET` = 12. No
+código, mostrar o `passagem1` e o laço dos M do `passagem2`.
+
+### Validação da parte E (30/11/2026)
+
+Os testes foram executados em um diretório temporário fora do repositório,
+compilados com OpenJDK 25.0.1 e `javac -encoding UTF-8`, com o código do
+GitHub (commit `6ff2f46`) mais as duas classes desta parte. O `LeitorModulos`,
+o `CarregadorConsole` e as mudanças do montador para gerar os registros D, R e
+M com símbolo (partes C e F) ainda não estavam no GitHub. Por isso os testes
+chamaram o `CarregadorRelocador` e o `Ligador` direto, por um programa de teste
+que também roda a CPU. Os módulos do Beck foram escritos à mão a partir da Fig.
+3.9 (o do PROGA é o da Seção 7.2 do guia), e o programa ligado do teste 2 é o
+da Seção 7.3. Foram aprovadas 21 verificações:
+
+- **Relocador, `01-relocacao` (2):** em 0000 e em 4000, "Execucao encerrada
+  por RSUB apos 10 instrucoes", com `PONT` = `00001D`/`00401D`, `DOBRO` = 42 e
+  `MAIS5` = 26, e 2 registros M aplicados.
+- **Relocador, `03-enderecamento` (3):** em 1000, 4000 e 0000 (constantes 0,
+  +3000 e −1000), `RESULT` = 14, `FINAL` = 99 e `PONTEIRO` = `001030`,
+  `004030` e `000030`.
+- **Testes de erro do carregador (5):** cada arquivo de
+  `testes/carregador/erros/` deu exatamente a mensagem da sua primeira linha.
+- **Erros do relocador (3):** o PROGA carregado sozinho (M com `LISTB`), um
+  arquivo com duas seções e o programa ligado do teste 2 em 0FFFF0 deram as
+  mensagens da tabela da estratégia E9.
+- **Ligador, três programas do Beck (3):** com base 4000, o mapa de carga é
+  igual ao da seção 3.2.3; com base 0, o programa ligado é igual, registro por
+  registro, ao da Seção 7.2 do guia (6 T e 10 M `+PROGA`, `E^000020`); e esse
+  programa ligado carregado em 4000 deixa a memória da Fig. 3.10: `004126`,
+  `000008`, `004051`, `000004` e `000083` nos `REF4` a `REF8` dos três módulos
+  (15 palavras), e as instruções `03104040` em 4099 e em 40FA.
+- **Teste 2 ligado (3):** carregado em 0000, 4000 e 7000, "Execucao encerrada
+  por RSUB apos 30 instrucoes", com `TOTAL` = 50, `ULTIMO` = 20 e `TAMVET` = 12.
+- **Erros do ligador (2):** o PROGA sozinho deu os 4 `simbolo externo
+  indefinido` (`LISTB`, `LISTC`, `ENDC` e `ENDB`, cada um uma vez) e nenhum
+  programa ligado; o PROGA duas vezes deu `dois modulos com o mesmo nome:
+  PROGA` e os dois `simbolo externo duplicado`.
