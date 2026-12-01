@@ -2162,4 +2162,4 @@ No montador, montar o `testes/ligador/01-proga.asm` e mostrar na listagem o `REF
 
 ### Validação da parte C (30/11/2026)
 
-Com o `Codificador` e a `Passagem2` no lugar, e o código das outras partes como está no guia, o repositório compila por inteiro. Os 10 `.obj` e as 10 `.lst` das Etapas 2 e 3 saíram idênticos aos do GitHub. Os três `.obj` do Beck saíram iguais aos da Fig. 3.9, o mapa de carga igual ao da seção 3.2.3, e a memória igual à Fig. 3.10. Os testes 2 e 3 deram os valores da tabela, e cada teste de erro deu a mensagem da primeira linha do seu arquivo.
+Com o `Codificador` e a `Passagem2` no lugar, o repositório compila por inteiro (o `Montador` usa o `endTemOperando` da `Passagem2`). Os `.lst` e `.obj` de `testes/ligador/` foram gerados pelo `MacroConsole` com o montador completo do GitHub. Os 10 `.obj` e as 10 `.lst` das Etapas 2 e 3 saíram idênticos aos do GitHub. Os três `.obj` do Beck saíram iguais aos da Fig. 3.9, o mapa de carga igual ao da seção 3.2.3, e a memória igual à Fig. 3.10. Os testes 2 e 3 deram os valores da tabela, e cada teste de erro deu a mensagem da primeira linha do seu arquivo.

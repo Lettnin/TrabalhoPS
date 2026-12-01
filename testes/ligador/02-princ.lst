@@ -1,0 +1,34 @@
+Linha  Ender.  Codigo objeto   Fonte
+    1                          . Teste 2 do ligador - o programa principal. Chama a sub-rotina SOMAV, que
+    2                          . esta em outro modulo (02-somav.asm), e usa o VETOR, que esta num terceiro
+    3                          . (02-dados.asm). Ligar os tres, nesta ordem.
+    4                          .   SOMAV e nome de modulo: e externo sem precisar de EXTDEF (Beck, 2.3.5).
+    5                          .   VETOR e FIMV vem do EXTDEF do modulo DADOS.
+    6  000000                  PRINC    START   0
+    7  000000                           EXTREF  SOMAV,VETOR,FIMV
+    8  000000  4B100000                 +JSUB   SOMAV          . A = soma do vetor (M +SOMAV)
+    9  000004  0F2017                   STA     TOTAL          . TOTAL = 5 + 10 + 15 + 20 = 50
+   10  000007  02200E                   LDA     @PULT          . PULT guarda o endereco do ultimo elemento
+   11  00000A  0F2014                   STA     ULTIMO         . ULTIMO = 20
+   12  00000D  03200B                   LDA     BYTES
+   13  000010  0F2011                   STA     TAMVET         . TAMVET = 12 (bytes do vetor)
+   14  000013  B420                     CLEAR   L
+   15  000015  4F0000                   RSUB                   . L = 0: fim do programa
+   16  000018  000009          PULT     WORD    VETOR+9        . M +VETOR: continua relocavel depois de ligado
+   17  00001B  000000          BYTES    WORD    FIMV-VETOR     . M +FIMV e -VETOR: vira numero fixo na ligacao
+   18  00001E                  TOTAL    RESW    1
+   19  000021                  ULTIMO   RESW    1
+   20  000024                  TAMVET   RESW    1
+   21  000027                           END     PRINC
+
+Tabela de simbolos
+Simbolo     Valor   Tipo
+PRINC       000000  relativo
+SOMAV       000000  externo
+VETOR       000000  externo
+FIMV        000000  externo
+PULT        000018  relativo
+BYTES       00001B  relativo
+TOTAL       00001E  relativo
+ULTIMO      000021  relativo
+TAMVET      000024  relativo

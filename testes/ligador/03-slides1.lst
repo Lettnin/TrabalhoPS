@@ -1,0 +1,22 @@
+Linha  Ender.  Codigo objeto   Fonte
+    1                          . Teste 3 do ligador - a notacao dos slides: INTUSE (o nome vai no rotulo)
+    2                          . e INTDEF. PROG2 e TABLE sao usados aqui e definidos no outro modulo
+    3                          . (03-slides2.asm), como no exemplo dos slides.
+    4  000000                  PROG1    START   0
+    5  000000                  PROG2    INTUSE
+    6  000000                  TABLE    INTUSE
+    7  000000                           INTDEF  RESULT
+    8  000000  03100003                 +LDA    TABLE+3        . A = segundo elemento da TABLE = 7
+    9  000004  4B100000                 +JSUB   PROG2          . PROG2 dobra o A
+   10  000008  0F2005                   STA     RESULT         . RESULT = 14
+   11  00000B  B420                     CLEAR   L
+   12  00000D  4F0000                   RSUB
+   13  000010                  RESULT   RESW    1
+   14  000013                           END     PROG1
+
+Tabela de simbolos
+Simbolo     Valor   Tipo
+PROG1       000000  relativo
+PROG2       000000  externo
+TABLE       000000  externo
+RESULT      000010  relativo

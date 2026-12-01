@@ -1,0 +1,38 @@
+Linha  Ender.  Codigo objeto   Fonte
+    1                          . Teste 1 do ligador - PROGB, o segundo programa da Fig. 3.8 do Beck.
+    2                          . As mesmas expressoes do PROGA, agora com outros simbolos externos.
+    3  000000                  PROGB    START   0
+    4  000000                           EXTDEF  LISTB,ENDB
+    5  000000                           EXTREF  LISTA,ENDA,LISTC,ENDC
+    6  000000                           RESB    54
+    7  000036  03100000        REF1     +LDA    LISTA                    . 03100000
+    8  00003A  772027          REF2     LDT     LISTB+4                  . 772027
+    9  00003D  05100000        REF3     +LDX    #ENDA-LISTA              . 05100000
+   10  000041                           RESB    31
+   11  000060                  LISTB    EQU     *
+   12  000060                           RESB    16
+   13  000070                  ENDB     EQU     *
+   14  000070  000000          REF4     WORD    ENDA-LISTA+LISTC         . 000000
+   15  000073  FFFFF6          REF5     WORD    ENDC-LISTC-10            . FFFFF6
+   16  000076  FFFFFF          REF6     WORD    ENDC-LISTC+LISTA-1       . FFFFFF
+   17  000079  FFFFF0          REF7     WORD    ENDA-LISTA-ENDB+LISTB    . FFFFF0
+   18  00007C  000060          REF8     WORD    LISTB-LISTA              . 000060
+   19  00007F                           END
+
+Tabela de simbolos
+Simbolo     Valor   Tipo
+PROGB       000000  relativo
+LISTA       000000  externo
+ENDA        000000  externo
+LISTC       000000  externo
+ENDC        000000  externo
+REF1        000036  relativo
+REF2        00003A  relativo
+REF3        00003D  relativo
+LISTB       000060  relativo
+ENDB        000070  relativo
+REF4        000070  relativo
+REF5        000073  relativo
+REF6        000076  relativo
+REF7        000079  relativo
+REF8        00007C  relativo

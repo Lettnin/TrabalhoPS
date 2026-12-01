@@ -1,0 +1,42 @@
+Linha  Ender.  Codigo objeto   Fonte
+    1                          . Teste 1 do ligador - PROGA, o primeiro dos tres programas da Fig. 3.8 do
+    2                          . Beck (secao 3.2.2). Os trechos que o livro omite (as linhas com '.')
+    3                          . viraram RESB, para cada linha ficar no mesmo endereco do livro. O REF7 do
+    4                          . livro tem parenteses, que o nosso montador nao aceita: ENDA-LISTA-(ENDB-LISTB)
+    5                          . foi escrito ENDA-LISTA-ENDB+LISTB, que da o mesmo valor.
+    6                          . Nao e um programa para rodar: o teste e ligar os tres e conferir a memoria.
+    7  000000                  PROGA    START   0
+    8  000000                           EXTDEF  LISTA,ENDA
+    9  000000                           EXTREF  LISTB,ENDB,LISTC,ENDC
+   10  000000                           RESB    32
+   11  000020  03201D          REF1     LDA     LISTA                    . 03201D
+   12  000023  77100004        REF2     +LDT    LISTB+4                  . 77100004
+   13  000027  050014          REF3     LDX     #ENDA-LISTA              . 050014
+   14  00002A                           RESB    22
+   15  000040                  LISTA    EQU     *
+   16  000040                           RESB    20
+   17  000054                  ENDA     EQU     *
+   18  000054  000014          REF4     WORD    ENDA-LISTA+LISTC         . 000014
+   19  000057  FFFFF6          REF5     WORD    ENDC-LISTC-10            . FFFFF6
+   20  00005A  00003F          REF6     WORD    ENDC-LISTC+LISTA-1       . 00003F
+   21  00005D  000014          REF7     WORD    ENDA-LISTA-ENDB+LISTB    . 000014
+   22  000060  FFFFC0          REF8     WORD    LISTB-LISTA              . FFFFC0
+   23  000063                           END     REF1
+
+Tabela de simbolos
+Simbolo     Valor   Tipo
+PROGA       000000  relativo
+LISTB       000000  externo
+ENDB        000000  externo
+LISTC       000000  externo
+ENDC        000000  externo
+REF1        000020  relativo
+REF2        000023  relativo
+REF3        000027  relativo
+LISTA       000040  relativo
+ENDA        000054  relativo
+REF4        000054  relativo
+REF5        000057  relativo
+REF6        00005A  relativo
+REF7        00005D  relativo
+REF8        000060  relativo

@@ -1,0 +1,14 @@
+Linha  Ender.  Codigo objeto   Fonte
+    1                          . Teste 3 do ligador - o modulo PROG2: dobra o A e oferece a TABLE.
+    2  000000                  PROG2    START   0
+    3  000000                           INTDEF  TABLE
+    4  000000  9000                     ADDR    A,A
+    5  000002  4F0000                   RSUB
+    6  000005  000005          TABLE    WORD    5
+    7  000008  000007                   WORD    7
+    8  00000B                           END
+
+Tabela de simbolos
+Simbolo     Valor   Tipo
+PROG2       000000  relativo
+TABLE       000005  relativo

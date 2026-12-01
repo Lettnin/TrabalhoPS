@@ -1,0 +1,37 @@
+Linha  Ender.  Codigo objeto   Fonte
+    1                          . Teste 1 do ligador - PROGC, o terceiro programa da Fig. 3.8 do Beck.
+    2  000000                  PROGC    START   0
+    3  000000                           EXTDEF  LISTC,ENDC
+    4  000000                           EXTREF  LISTA,ENDA,LISTB,ENDB
+    5  000000                           RESB    24
+    6  000018  03100000        REF1     +LDA    LISTA                    . 03100000
+    7  00001C  77100004        REF2     +LDT    LISTB+4                  . 77100004
+    8  000020  05100000        REF3     +LDX    #ENDA-LISTA              . 05100000
+    9  000024                           RESB    12
+   10  000030                  LISTC    EQU     *
+   11  000030                           RESB    18
+   12  000042                  ENDC     EQU     *
+   13  000042  000030          REF4     WORD    ENDA-LISTA+LISTC         . 000030
+   14  000045  000008          REF5     WORD    ENDC-LISTC-10            . 000008
+   15  000048  000011          REF6     WORD    ENDC-LISTC+LISTA-1       . 000011
+   16  00004B  000000          REF7     WORD    ENDA-LISTA-ENDB+LISTB    . 000000
+   17  00004E  000000          REF8     WORD    LISTB-LISTA              . 000000
+   18  000051                           END
+
+Tabela de simbolos
+Simbolo     Valor   Tipo
+PROGC       000000  relativo
+LISTA       000000  externo
+ENDA        000000  externo
+LISTB       000000  externo
+ENDB        000000  externo
+REF1        000018  relativo
+REF2        00001C  relativo
+REF3        000020  relativo
+LISTC       000030  relativo
+ENDC        000042  relativo
+REF4        000042  relativo
+REF5        000045  relativo
+REF6        000048  relativo
+REF7        00004B  relativo
+REF8        00004E  relativo

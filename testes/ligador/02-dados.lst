@@ -1,0 +1,18 @@
+Linha  Ender.  Codigo objeto   Fonte
+    1                          . Teste 2 do ligador - os dados: o vetor e o tamanho dele. Nao tem codigo.
+    2  000000                  DADOS    START   0
+    3  000000                           EXTDEF  VETOR,TAM,FIMV
+    4  000000  000004          TAM      WORD    4
+    5  000003  000005          VETOR    WORD    5
+    6  000006  00000A                   WORD    10
+    7  000009  00000F                   WORD    15
+    8  00000C  000014                   WORD    20
+    9  00000F                  FIMV     EQU     *
+   10  00000F                           END
+
+Tabela de simbolos
+Simbolo     Valor   Tipo
+DADOS       000000  relativo
+TAM         000000  relativo
+VETOR       000003  relativo
+FIMV        00000F  relativo

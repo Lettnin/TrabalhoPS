@@ -1,0 +1,24 @@
+Linha  Ender.  Codigo objeto   Fonte
+    1                          . Teste 2 do ligador - a sub-rotina SOMAV: A = soma das TAM palavras do
+    2                          . VETOR. VETOR e TAM estao no modulo DADOS. Volta com RSUB (o L veio do
+    3                          . +JSUB do PRINC). END sem operando: o registro E sai sem endereco.
+    4  000000                  SOMAV    START   0
+    5  000000                           EXTREF  VETOR,TAM
+    6  000000  B400                     CLEAR   A
+    7  000002  B410                     CLEAR   X
+    8  000004  6D0003                   LDS     #3             . cada elemento tem 3 bytes
+    9  000007  77100000                 +LDT    TAM            . T = quantidade de elementos (M +TAM)
+   10  00000B  9845                     MULR    S,T            . T = 3 x quantidade = bytes do vetor
+   11  00000D  1B900000        LACO     +ADD    VETOR,X        . A = A + VETOR[X] (M +VETOR, indexado)
+   12  000011  9041                     ADDR    S,X            . X = X + 3
+   13  000013  A015                     COMPR   X,T
+   14  000015  3B2FF5                   JLT     LACO
+   15  000018  4F0000                   RSUB
+   16  00001B                           END
+
+Tabela de simbolos
+Simbolo     Valor   Tipo
+SOMAV       000000  relativo
+VETOR       000000  externo
+TAM         000000  externo
+LACO        00000D  relativo
