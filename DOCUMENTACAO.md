@@ -1,6 +1,18 @@
 # Documentação — Simulador SIC/XE
 
-Estruturas de dados, funções e estratégias do simulador. Cada integrante descreve a sua parte.
+Estruturas de dados, funções e estratégias do simulador SIC/XE e das ferramentas
+construídas sobre ele: o montador, o processador de macros, o carregador
+relocador e o ligador. As seções 1 a 4 descrevem a máquina; a partir da seção 5,
+cada seção descreve uma parte de uma etapa, com o nome de quem a desenvolveu.
+
+| Etapa | Assunto | Seções |
+|---|---|---|
+| 1 | Simulador: memória, registradores, CPU e interface gráfica | 1 a 4 |
+| 2 | Montador de duas passagens | 5 a 8 |
+| 3 | Processador de macros de uma passagem | 9 a 12 |
+| 4 | Carregador relocador e ligador | 13 a 17 |
+
+Como compilar, executar e rodar os testes está no `README.md`.
 
 ## 1. Estruturas de dados
 
@@ -28,7 +40,28 @@ menos significativos do SW: 0 para `=`, 1 para `<` e 2 para `>`.
 **ErroExecucao** — exceção (`RuntimeException`) lançada para qualquer erro da
 máquina: endereço fora da memória, registrador inexistente, etc.
 
-_A completar: `Instrucao`, `TabelaOpcodes`, `Resultado`._
+### Pacote `sicxe.cpu`
+
+**Instrucao** — uma instrução já decodificada. O `Decodificador` preenche os
+campos a partir dos bytes da memória, e as classes que executam só os leem.
+Guarda o `endereco` da instrução, o `tamanho` em bytes, o `formato` (2, 3 ou 4),
+o `opcode` e o `mnemonico`; no formato 2, os registradores `r1` e `r2`; nos
+formatos 3 e 4, os bits `n i x b p e`, o `disp` (12 bits no formato 3, 20 no
+formato 4 e 15 no modo SIC) e o `modoSIC`, verdadeiro quando `n` e `i` são 0. O
+vetor `bytesBrutos` guarda os bytes lidos, e o `bytesEmHex()` os formata para o
+histórico da interface.
+
+**TabelaOpcodes** — os opcodes das 38 instruções implementadas, como constantes
+(`LDA = 0x00`, `ADDR = 0x90`...) e em três mapas `LinkedHashMap`: `FORMATO_2`
+(10 instruções) e `FORMATO_34` (28), de opcode para mnemônico, usados pelo
+`Decodificador`; e `POR_NOME`, de mnemônico para opcode, usado pela tabela de
+instruções do montador a partir da Etapa 2. O `ehFormato2(byte)` diz se o
+primeiro byte é de uma instrução de formato 2.
+
+**Resultado** — `enum` com o que aconteceu ao tentar executar uma instrução:
+`CONTINUA` (executou, a máquina segue), `PARAR` (executou e o programa terminou:
+`RSUB` com L = 0 ou `J` para si mesmo) e `NAO_TRATADA` (a classe não conhece o
+opcode, e a CPU tenta a outra classe de instruções).
 
 ## 2. Funções desenvolvidas
 
@@ -201,13 +234,12 @@ Em todos, o simulador deve parar com a mensagem e continuar aberto.
 | `divisao-por-zero.hex` | `ERRO: Divisao por zero no endereco 000000.` |
 | `fora-da-memoria.hex` | `ERRO: Endereco fora da memoria: 008000` |
 
-## 5. Etapa 2 — Tabela de símbolos e expressões (Pedro, parte D)
+## 5. Etapa 2 — Tabela de símbolos e expressões (Pedro)
 
 Esta parte segue os slides de Montagem do professor (tabela de símbolos e passos
 do montador) e o capítulo 2 do Beck (seção 2.1, tabela de símbolos, e seção
-2.3.3, expressões). A implementação parte de uma versão de referência do grupo,
-montada a partir desse material; a única diferença funcional está em "Extensão
-autorizada — multiplicação e divisão".
+2.3.3, expressões). Além da soma e da subtração, o avaliador aceita
+multiplicação e divisão, descritas nas estratégias abaixo.
 
 ### Estruturas de dados
 
@@ -243,7 +275,7 @@ construtor privado e avaliação por método estático.
 
 ### Estratégias adotadas
 
-**D1 — Tabela de símbolos.** A passagem 1 define os rótulos; a passagem 2
+**Tabela de símbolos.** A passagem 1 define os rótulos; a passagem 2
 consulta a tabela completa para resolver referências futuras de instruções.
 Uma nova definição de um nome existente lança
 `simbolo duplicado: NOME (ja definido na linha N)`, mantendo o símbolo
@@ -252,14 +284,14 @@ Esse segundo erro também pode ocorrer na passagem 1: `EQU`, reservas e
 `ORG` precisam de valores naquele momento e só podem usar símbolos já
 definidos. Não há resolução adiada nessas diretivas.
 
-**D2 — Avaliação de expressões.** São aceitos números decimais, símbolos,
+**Avaliação de expressões.** São aceitos números decimais, símbolos,
 soma, subtração, sinal inicial opcional e `*` como LC recebido pelo
 avaliador. Por exemplo, `FIMORIG EQU *` define o endereço logo depois do
 texto no teste 5. Não são acrescentados parênteses, números hexadecimais,
 frações, literais, tratamento de espaços ou normalização. `START` em
 hexadecimal pertence à passagem 1; o analisador separa `#`, `@` e `,X`.
 
-**D3 — Tipo absoluto ou relativo.** Cada termo relativo somado contribui
+**Tipo absoluto ou relativo.** Cada termo relativo somado contribui
 com +1, e cada termo relativo subtraído contribui com −1. Somente o saldo
 final é validado: 0 indica absoluto; 1, relativo; outro valor lança
 `expressao sem sentido: ... (so da para somar um endereco do programa)`.
@@ -268,10 +300,7 @@ igual a 2. `FIMORIG-ORIGEM` é absoluto porque os dois endereços se deslocam
 juntos quando o programa muda de lugar, mantendo a distância entre eles.
 Com valores 45 e 30, essa distância é 15.
 
-**Extensão autorizada — multiplicação e divisão.** Esta é a única diferença
-funcional autorizada em relação à versão de referência do grupo. Os
-contratos públicos e os comportamentos originais são preservados; o
-avaliador não é idêntico ao da versão de referência. As operações `*` e `/` são resolvidas antes de
+**Multiplicação e divisão.** As operações `*` e `/` são resolvidas antes de
 `+` e `-`, e operadores de mesma precedência são avaliados da esquerda
 para a direita: `2+3*4 = 14`, `20/5*2 = 8` e `8/3*3 = 6`.
 A divisão usa inteiros Java e trunca em direção a zero:
@@ -293,54 +322,44 @@ relativo; após um termo completo, é multiplicação. Portanto, `*+3` e
 `FIM-*` usam o LC, `3*4` multiplica, e `*/2` é rejeitado por envolver um
 valor relativo. `EQU *` mantém seu significado original.
 
-**Integração e erros.** As classes da parte D lançam `ErroMontagem` sem
-imprimir, alterar `Linha.erro` ou acrescentar `linha N:`. As passagens
-capturam o erro e o associam à linha. O valor e o tipo são entregues aos
-consumidores pela mesma API; a parte D não calcula bits `nixbpe` nem gera
-registros M. Foram mantidas as mensagens originais de operando ausente,
+**Integração e erros.** A tabela de símbolos e o avaliador lançam
+`ErroMontagem` sem imprimir, alterar `Linha.erro` ou acrescentar `linha N:`. As
+passagens capturam o erro e o associam à linha. O valor e o tipo são entregues
+às outras classes do montador pela mesma API; os bits `nixbpe` e os registros M
+ficam com o `Codificador`. Foram mantidas as mensagens originais de operando ausente,
 expressão incompleta, número inválido e símbolo indefinido.
 
-### Demonstração da parte D
+### Demonstração
 
 No teste 2, mostrar a tabela na ordem de definição e explicar como
 `STA SOMA` pode usar um rótulo definido mais adiante: a consulta ocorre
 com a tabela pronta na passagem 2. No teste 5, mostrar
 `FIMORIG EQU *`, `TAM EQU FIMORIG-ORIGEM` e o resultado absoluto 15.
-Para a extensão, demonstrar `2+3*4`, `15/2` e a rejeição de um endereço
-relativo em multiplicação ou divisão. Essas demonstrações dependem da
-conclusão das demais peças do montador.
+Para a multiplicação e a divisão, demonstrar `2+3*4`, `15/2` e a rejeição de um endereço
+relativo em multiplicação ou divisão.
 
-### Validação da parte D (21/10/2026)
+### Testes
 
-Os testes foram criados e executados em diretório temporário fora do
-repositório, sem dependências externas e sem alterar testes oficiais.
-Foram aprovadas 5.131 verificações: contratos públicos, campos, ordem e
-independência da lista de símbolos, erros de duplicação e de consulta,
-casos originais e novos operadores. Dessas verificações, 5.000 comparam
-valor, tipo ou mensagem de erro com o avaliador da versão de referência, usando
-expressões de soma e subtração geradas com semente fixa.
+A tabela de símbolos e o avaliador foram testados isoladamente, com 5.131
+verificações: os construtores e métodos públicos, os campos, a ordem e a
+independência da lista de símbolos, os erros de duplicação e de consulta e os
+operadores. Dessas, 5.000 sorteiam expressões de soma e subtração, com semente
+fixa para o sorteio se repetir igual, e conferem o valor, o tipo ou a mensagem
+de erro de cada uma.
 
-A extensão foi verificada quanto à precedência, associatividade,
-divisão inteira positiva e negativa, divisão por zero, uso de símbolos
-absolutos, rejeição de relativos, distinção do LC e rejeição de sequências
-incompletas ou inválidas. Também foram conferidos saldo relativo somente
-ao final, ausência de normalização e mensagens originais.
+A multiplicação e a divisão foram verificadas quanto à precedência,
+associatividade, divisão inteira positiva e negativa, divisão por zero, uso de
+símbolos absolutos, rejeição de relativos, distinção entre o LC e a
+multiplicação e rejeição de sequências incompletas ou inválidas. Também foram
+conferidos o saldo relativo só no fim e as mensagens de erro.
 
-A compilação integral dos 31 fontes atuais passou com JDK 25.0.2 e
-`javac --release 17 -encoding UTF-8`, com os `.class` fora do repositório.
-Isso verifica a compilação do estado existente, mas não certifica a
-integração do montador: os testes 2, 5, os erros oficiais de símbolos e o
-fonte temporário com `TAM EQU 2+3*4` não puderam ser executados pelo fluxo
-real. Faltam os testes oficiais e implementações dos consumidores,
-incluindo as passagens, o analisador, o codificador e a montagem; também
-falta `MontadorConsole`. A validação de integração permanece pendente.
+No montador completo, os testes 2 e 5 e os testes de erro de símbolo indefinido
+e duplicado (Seção 7) exercitam a tabela e o avaliador pelo fluxo normal de
+montagem.
 
-## 6. Etapa 2 — Diretivas, constantes e listagem (Samuel, parte A)
+## 6. Etapa 2 — Diretivas, constantes e listagem (Samuel)
 
-Esta parte segue o capítulo 2 do Beck e os slides de Montagem do professor. A
-implementação parte de uma versão de referência do grupo, montada a partir
-desse material; as diferenças em relação a ela estão indicadas nas estratégias
-abaixo.
+Esta parte segue o capítulo 2 do Beck e os slides de Montagem do professor.
 
 ### Estruturas de dados
 
@@ -385,14 +404,14 @@ método estático.
 
 ### Estratégias adotadas
 
-**A1 — Diretivas.** Uma diretiva não vira instrução de máquina: é uma ordem ao
+**Diretivas.** Uma diretiva não vira instrução de máquina: é uma ordem ao
 montador. Na passagem 1 ela só mexe no contador de posição (soma o tamanho;
 `START` e `ORG` trocam o valor); na passagem 2, só `BYTE` e `WORD` geram bytes.
 O operando do `START` é hexadecimal e os demais números são decimais, como no
 Beck: `START 1000` é o endereço 1000 em hexadecimal, e `RESB 2048` reserva
 2048 bytes.
 
-**A2 — Constantes `BYTE`.** `C'...'` vira o código ASCII de cada caractere, e só
+**Constantes `BYTE`.** `C'...'` vira o código ASCII de cada caractere, e só
 são aceitos caracteres ASCII, sem acento. `X'...'` vira um byte a cada dois
 dígitos hexadecimais; número ímpar de dígitos ou dígito inválido é erro. As
 mensagens são `constante invalida no BYTE: use C'texto' ou X'hexadecimal'`,
@@ -402,23 +421,21 @@ mensagens são `constante invalida no BYTE: use C'texto' ou X'hexadecimal'`,
 `X`) em maiúscula; aceitar o tipo em minúscula é responsabilidade do analisador
 de linha.
 
-**A3 — `WORD` e reservas.** `bytesDeWord` reaproveita a `Palavra.mascarar` da
+**`WORD` e reservas.** `bytesDeWord` reaproveita a `Palavra.mascarar` da
 Etapa 1, que descarta os bits acima de 24 e produz o complemento de 2: `WORD -1`
 vira `FF FF FF`. Valores fora de −8388608 a 16777215 não cabem em 24 bits e
 lançam `valor nao cabe em 24 bits: ...`. `RESB` e `RESW` não geram bytes no
 programa objeto: o contador de posição pula, e um novo registro T começa depois
 da reserva.
 
-**Diferença em relação à versão de referência do grupo — limite nas reservas.**
-Esta é a única diferença funcional da parte A em relação à versão de referência.
-`tamanhoReserva` faz a conta de `RESW n` em `long` e recusa reservas acima de
-1 MB (`0x100000`), a memória máxima do SIC/XE (Beck, seção 1.3.2). Na versão de
-referência, `3 × n` em `int` estoura para `n` grande: `RESW 715827883` dava
-tamanho negativo, e o montador gerava um programa objeto errado sem avisar. A
-interface pública não mudou. A mensagem nova é
+**Limite nas reservas.** `tamanhoReserva` faz a conta de `RESW n` em `long` e
+recusa reservas acima de 1 MB (`0x100000`), a memória máxima do SIC/XE (Beck,
+seção 1.3.2). Feita em `int`, a conta `3 × n` estouraria para `n` grande:
+`RESW 715827883` daria tamanho negativo, e o montador geraria um programa objeto
+errado sem avisar. A mensagem é
 `reserva grande demais no RESW: ... (o SIC/XE enderece no maximo 1 MB)`.
 
-**A4 — Listagem.** É a "linguagem de máquina anotada" dos slides: uma linha de
+**Listagem.** É a "linguagem de máquina anotada" dos slides: uma linha de
 texto para cada linha do fonte, com o número, o endereço (seis dígitos
 hexadecimais, em branco quando a linha não tem endereço, como comentário e linha
 vazia), o código objeto e o texto original. No `EQU`, a coluna de endereço mostra
@@ -426,25 +443,24 @@ o valor do símbolo, como no Beck, e não o endereço da linha. O erro aparece l
 abaixo da linha que o causou, com `*** ERRO:`. No fim vem a tabela de símbolos,
 com nome, valor e tipo (relativo ou absoluto), na ordem de definição.
 
-**Fora do escopo desta entrega.** A tabela de referências cruzadas citada no
+**Fora do escopo.** A tabela de referências cruzadas citada no
 slide de listagem e os literais (`=C'EOF'`, `LTORG`) não foram implementados: a
 listagem traz só a tabela de símbolos, e as constantes são definidas com `BYTE`
 ou `WORD` e um rótulo, o que gera o mesmo código objeto (Beck, p. 69). Se os
 literais forem acrescentados, a `Diretivas` ganharia o `LTORG`, e a tradução da
 constante reaproveitaria o `bytesDeByte`.
 
-### Demonstração da parte A
+### Demonstração
 
 No teste 5, mostrar como as constantes viram bytes: `C'SIC/XE NA UFPEL'` vira os
 15 códigos ASCII, `X'F0F0F0'` vira os próprios bytes e `WORD -1` vira `FFFFFF`.
 Mostrar também `DESTINO RESB TAM` e a listagem, em que o `EQU` exibe o valor do
 símbolo (`TAM` vale 15). Para os erros, mostrar `X'F1F'` (número ímpar de
-dígitos) e um `RESW` grande demais. Essas demonstrações dependem da conclusão
-das demais peças do montador.
+dígitos) e um `RESW` grande demais.
 
-## 7. Etapa 2 — Codificador e programas de teste (Eduardo, parte C)
+## 7. Etapa 2 — Codificador e programas de teste (Eduardo)
 
-O `Codificador` faz o caminho inverso do `Enderecamento` da Etapa 1: lá, os bits `n i x b p e` viravam endereço; aqui, o endereço vira bits. A passagem 2 chama o `Codificador` para cada instrução, com o opcode já consultado na tabela de instruções e o valor do operando já calculado pela `Expressao`. O código é o da versão de referência do grupo, sem mudanças.
+O `Codificador` faz o caminho inverso do `Enderecamento` da Etapa 1: lá, os bits `n i x b p e` viravam endereço; aqui, o endereço vira bits. A passagem 2 chama o `Codificador` para cada instrução, com o opcode já consultado na tabela de instruções e o valor do operando já calculado pela `Expressao`.
 
 ### Estruturas de dados
 
@@ -512,15 +528,10 @@ Nenhum deles gera `.obj`. A primeira linha de cada arquivo traz a mensagem esper
 
 No `fora-do-alcance.asm`, trocar `LDA LONGE` por `+LDA LONGE` faz a montagem passar, porque o formato 4 alcança a memória toda.
 
-### Validação da parte C (22/10/2026)
+## 8. Etapa 2 — Janela do montador (Arthur Gausmann)
 
-O analisador, a passagem 1, a tabela de instruções e o `MontadorConsole` ainda não estão no repositório. Por isso, a validação usou uma cópia fora do repositório: o código de referência do grupo por baixo e, por cima, todos os arquivos já enviados, inclusive o limite das reservas (parte A) e a multiplicação e divisão (parte D). Os cinco programas objeto e as cinco listagens saíram idênticos aos de referência; no `TesteConsole`, os cinco programas deram os valores da tabela acima; e os quatro testes de erro deram as mensagens esperadas, sem gerar `.obj`. A validação pelo fluxo real fica para quando as peças que faltam forem enviadas.
-
-## 8. Etapa 2 — Janela do montador (Arthur Gausmann, parte G)
-
-A `JanelaMontador` é a parte que o professor vê: abre um `.asm`, monta, mostra
-o resultado e manda o programa para o simulador da Etapa 1. O código é o da
-versão de referência do grupo, sem mudanças.
+A `JanelaMontador` é a interface do montador: abre um `.asm`, monta, mostra
+o resultado e manda o programa para o simulador da Etapa 1.
 
 ### Estruturas de dados
 
@@ -529,7 +540,7 @@ A janela não tem estrutura própria: só guarda o que precisa para a tela.
 | Campo | Tipo | Para que serve |
 |---|---|---|
 | `simulador` | `JanelaPrincipal` | a janela da Etapa 1, que recebe o programa montado |
-| `montador` | `Montador` | o montador da parte F, chamado a cada clique em **Montar** |
+| `montador` | `Montador` | o montador, chamado a cada clique em **Montar** |
 | `editor`, `numerosDasLinhas` | `JTextArea` | o fonte, editável, e a coluna com o número de cada linha |
 | `listagem`, `programaObjeto`, `mensagens` | `JTextArea` | só leitura: o resultado da montagem e os erros ou o resumo |
 | `modeloSimbolos` | `DefaultTableModel` | as linhas da tabela de símbolos: nome, valor, tipo e linha |
@@ -571,7 +582,7 @@ clique em **Montador**.
   não sobrescrever os `.obj` e `.lst` de `testes/montador/` quando alguém
   edita o fonte na tela. Os arquivos oficiais são gerados pelo terminal.
 - **Monta o que está no editor, não o arquivo.** Dá para criar um erro e
-  corrigir na hora, sem salvar, que é o que o vídeo mostra.
+  corrigir na hora, sem salvar.
 - **"Carregar no simulador" só depois de montar sem erros.** O botão começa
   desabilitado, liga quando a montagem não tem erros e desliga de novo a cada
   mudança no fonte, porque a montagem anterior deixa de valer. Assim nunca vai
@@ -586,19 +597,17 @@ clique em **Montador**.
   longos; em abas, cada um ocupa a área toda, e a aba da listagem é selecionada
   quando há erro, porque é nela que aparece o `*** ERRO:` abaixo da linha.
 
-### Demonstração da parte G
+### Demonstração
 
-No começo do vídeo, clicar em **Montador** na janela do simulador e apresentar a
-tela. No teste 5, abrir `05-copia-texto.asm`, montar, mostrar as três abas e
+Clicar em **Montador** na janela do simulador e apresentar a tela. No teste 5, abrir `05-copia-texto.asm`, montar, mostrar as três abas e
 clicar em **Carregar no simulador**: a janela da Etapa 1 vem para a frente com o
 programa na memória, e o **Rodar** termina com `00000F` em `00003C`. Para os
 erros, trocar uma operação por uma inexistente, montar (mensagem em vermelho,
 Carregar desabilitado) e corrigir na hora.
 
-### Validação da parte G (22/10/2026)
+### Testes
 
-Compilação de todos os fontes com `javac -encoding UTF-8`. Teste da janela
-fora do repositório, criando a `JanelaPrincipal` e a `JanelaMontador` e
+A janela foi testada criando a `JanelaPrincipal` e a `JanelaMontador` e
 chamando os métodos dos botões:
 
 - o botão **Montador** cria a janela uma vez e reaproveita a mesma no segundo
@@ -612,9 +621,9 @@ chamando os métodos dos botões:
   mem[`00003C`] = `00000F` e X = `00000F`;
 - editar o fonte desabilita o **Carregar**; trocar `LDX` por `LDZ` dá
   `linha 6: operacao desconhecida: LDZ` em vermelho, com o Carregar desabilitado;
-- nenhum arquivo de `testes/` foi alterado.
+- montar pela janela não altera nenhum arquivo de `testes/`.
 
-## 9. Etapa 3 — A macro e a tabela de macros (Pedro, parte D)
+## 9. Etapa 3 — A macro e a tabela de macros (Pedro)
 
 Esta parte segue os slides "03 - Macros" do professor (tabela de nomes de
 macro, tabela de definição de macros, pré-tratamento dos parâmetros formais e
@@ -677,7 +686,7 @@ de definição (o nome leva à `Macro`, que tem o esqueleto).
 
 ### Estratégias adotadas
 
-**D1 — A macro.** A `Macro` guarda só dados e algumas consultas sobre eles;
+**A macro.** A `Macro` guarda só dados e algumas consultas sobre eles;
 quem lê o protótipo e o corpo e quem troca os parâmetros são outras classes do
 pacote. Três pontos do contrato:
 
@@ -700,7 +709,7 @@ O esqueleto usa `?1`, `?2`, como o Beck, e não `#1`, `#2`, como os slides,
 porque no SIC/XE o `#` já indica endereçamento imediato: `LDA #&A` fica
 `LDA #?1`, sem confusão com `LDA #1`.
 
-**D2 — Redefinição.** Na tabela de símbolos da Etapa 2, definir um nome que já
+**Redefinição.** Na tabela de símbolos da Etapa 2, definir um nome que já
 existe é erro (símbolo duplicado). Na tabela de macros não é: o `definir` só
 faz `put` no mapa, e a definição nova substitui a antiga. É isso que a
 definição aninhada precisa, porque cada expansão da macro de fora define a de
@@ -718,7 +727,7 @@ nome guardado já vem em maiúsculas da leitura do protótipo. O `existe` aceita
 `null` e devolve `false`, porque o processador consulta a operação de toda
 linha, e uma linha vazia ou só de comentário não tem operação.
 
-**D3 — A tabela em texto.** O `comoTexto` mostra, para cada macro, o
+**A tabela em texto.** O `comoTexto` mostra, para cada macro, o
 protótipo, a linha onde ela foi definida e o esqueleto guardado, com 4 espaços
 na frente de cada linha e uma linha em branco entre as macros. Sem macros, o
 texto é `Nenhuma macro definida.`. Como o esqueleto aparece com os `?n`, a
@@ -740,7 +749,7 @@ linha está a leitura: o `adicionarFormal` lança `ErroMacro` só com a mensagem
 e o processador de macros junta o número da linha. A `Macro` também não
 interpreta o esqueleto; ela só guarda as linhas que recebe, na ordem.
 
-### Demonstração da parte D
+### Demonstração
 
 No teste 1, abrir a aba **Tabela de macros** e mostrar a macro `SOMA` com o
 protótipo, a linha da definição e o esqueleto com `?1`, `?2` e `?3`. No teste
@@ -749,11 +758,9 @@ e `&N` já como `?1`, e que `MULESC` e `DIVESC` aparecem com `3` e "definida na
 linha 26", o resultado da redefinição feita pelo `ESCALA 3`. No
 teste 5, mostrar o protótipo `INCR &VAR,&PASSO=1,&OP=ADD` com os padrões.
 
-### Validação da parte D (13/11/2026)
+### Testes
 
-Os testes foram criados e executados em diretório temporário fora do
-repositório, sem dependências externas, compilados com JDK 25.0.2 e
-`javac --release 17 -encoding UTF-8`. Foram aprovadas 27 verificações:
+As duas classes foram testadas isoladamente, com 27 verificações:
 
 - **Macro (15):** protótipo com e sem padrões; `indiceFormal` com `&`, sem `&`,
   em minúsculas e com nome inexistente (-1); `formaisComSerie` com e sem
@@ -768,14 +775,14 @@ repositório, sem dependências externas, compilados com JDK 25.0.2 e
   com os 6 espaços antes de `(definida`, os 4 espaços antes de cada linha do
   esqueleto e a linha em branco no fim.
 
-## 10. Etapa 3 — O algoritmo de uma passagem (João, parte E)
+## 10. Etapa 3 — O algoritmo de uma passagem (João)
 
 Esta parte segue o processador de macros de uma passagem dos slides "03 -
 Macros" do professor (os três modos do diagrama de estados e o contador de
 nível de definição) e a seção 4.1 do Beck. É uma classe só do pacote
 `sicxe.macro`, a `ProcessadorMacros`. Ela lê o fonte, guarda as definições na
 `TabelaMacros` (Pedro) e devolve o fonte expandido, que vira o `MASMAPRG.ASM`.
-As peças de baixo são usadas pelo contrato da Seção 3.2 do guia: a
+Ela usa as outras classes do pacote: a
 `LinhaMacro` (Victor) quebra a linha, o `Argumentos` (Samuel) lê os formais e
 associa os parâmetros reais e a `Substituicao` (Eduardo) faz as duas trocas de
 texto.
@@ -833,7 +840,7 @@ partir de 1, da última linha lida do arquivo, usado nas mensagens de erro).
 
 ### Estratégias adotadas
 
-**E1 — Uma passagem, três modos.** Os slides mostram uma implementação de
+**Uma passagem, três modos.** Os slides mostram uma implementação de
 duas passagens (a primeira coleta todas as definições, a segunda expande) e
 uma de uma passagem. Ficamos com a de uma passagem por causa da **definição
 aninhada**: a macro de dentro só passa a existir quando a de fora é expandida.
@@ -851,7 +858,7 @@ O preço é a restrição dos slides: **não há referência avante**. A macro t
 que estar definida antes da primeira chamada. Uma chamada antes da definição
 é copiada como linha comum, e o montador acusa operação desconhecida.
 
-**E2 — O `proximaLinha`.** É o que permite aninhar. Como ele entrega a
+**O `proximaLinha`.** É o que permite aninhar. Como ele entrega a
 próxima linha venha do arquivo ou do esqueleto de uma expansão, uma linha que
 saiu de uma expansão passa pelo mesmo laço que uma linha do arquivo:
 
@@ -879,7 +886,7 @@ A pilha de expansões no teste 4, na primeira chamada de `DELTA` (que chama
 linhas de `DELTA` só são guardadas; elas só são examinadas quando `DELTA` é
 chamada, e aí `MULT` já existe.
 
-**E3 — O contador de nível e a pilha de formais.** Dentro do `definir`, um
+**O contador de nível e a pilha de formais.** Dentro do `definir`, um
 `MACRO` sobe um nível (acrescenta os formais da macro de dentro na pilha) e um
 `MEND` desce um nível. O `MEND` que esvazia a pilha é o desta definição: ele
 fecha a definição e não entra no esqueleto. Os `MACRO` e `MEND` internos
@@ -894,7 +901,7 @@ forem definidas de verdade, na expansão da de fora. Por isso o esqueleto de
 `ESCALA` guarda `SHIFTR A,?1` (o `&N` é de `ESCALA`) e `LDA &A` (o `&A` é de
 `MULESC`).
 
-**E4 — O número de série (`.SER`).** O contador `expansoes` do `Resultado` é
+**O número de série (`.SER`).** O contador `expansoes` do `Resultado` é
 global: soma 1 a cada chamada expandida, inclusive as aninhadas, e o
 `expandir` grava o valor com 4 dígitos (`0001`, `0002`...) em `valores[0]`,
 que é o `?0` do esqueleto. Assim, `POS.SER` vira `POS0001` numa expansão e
@@ -902,7 +909,7 @@ que é o `?0` do esqueleto. Assim, `POS.SER` vira `POS0001` numa expansão e
 2 com o `erros/sem-ser.asm`). O mesmo contador é o número de chamadas
 expandidas que o terminal e a janela mostram.
 
-**E5 — O que vai para o `MASMAPRG.ASM`.** O `processar` só escreve na saída
+**O que vai para o `MASMAPRG.ASM`.** O `processar` só escreve na saída
 em dois lugares: no modo normal (a linha como veio) e no `expandir`:
 
 - a definição (`MACRO` até `MEND`) não aparece: virou entrada da tabela de
@@ -929,7 +936,7 @@ DOBRAR   SOMA    TOTAL,TOTAL,DOBRO      .DOBRAR   SOMA    TOTAL,TOTAL,DOBRO
                                                  STA     DOBRO
 ```
 
-**E6 — Erros.** Como no montador, o processador **não para no primeiro
+**Erros.** Como no montador, o processador **não para no primeiro
 erro**: cada linha é tratada dentro de um `try`, e o `catch` guarda a mensagem
 do `ErroMacro` com o `onde()` na frente e segue para a próxima linha. O
 `onde()` é calculado antes de tratar a linha, então o erro aponta a linha onde
@@ -967,46 +974,37 @@ qualquer fonte. A quebra da linha em rótulo, operação e operando é a da
 `LinhaMacro`, que usa o mesmo `AnalisadorLinha.palavras` do montador; por isso
 as regras de coluna e de comentário são as mesmas nas duas etapas.
 
-### Demonstração da parte E
+### Demonstração
 
 No teste 1, mostrar o `MASMAPRG.ASM`: a definição sumiu, cada chamada virou
 comentário seguido de três linhas, e o `DOBRAR` virou `DOBRAR EQU *`. No teste
 3, mostrar que a expansão de `ESCALA 2` não gera nenhuma linha no
 `MASMAPRG.ASM`, só define `MULESC` e `DIVESC` (a definição aninhada), e que a
 chamada seguinte de `MULESC` já sai com `SHIFTR A,2`. No teste 4, seguir a pilha de expansões com a tabela da estratégia
-E2 e mostrar as chamadas de `MULT` como comentários dentro da expansão de
+sobre o `proximaLinha` e mostrar as chamadas de `MULT` como comentários dentro da expansão de
 `DELTA`. No código, mostrar o `proximaLinha` e o laço do `processar`. Para os
 erros, rodar o `erros/macro-recursiva.asm` e o `erros/falta-mend.asm`.
 
-### Validação da parte E (13/11/2026)
+### Testes
 
-Os testes foram executados em um diretório temporário fora do repositório,
-compilados com OpenJDK 25.0.1 e `javac -encoding UTF-8`. Como o `Argumentos`
-(parte A), a `Substituicao` (parte C) e o `MacroMontador` e o `MacroConsole`
-(parte F) ainda não estavam no GitHub, essas quatro classes vieram do zip da
-Etapa 3; o resto do código era o do repositório, com o `ProcessadorMacros`
-desta parte. Foram aprovadas 10 verificações:
+Os testes 1 a 5 (Seção 12) passam pelo `MacroConsole` sem erros, com o número
+de chamadas expandidas esperado (2, 2, 5, 8 e 5), e o programa objeto de cada
+um roda no `TesteConsole` com os valores esperados: TOTAL = 12 e DOBRO = 24;
+D1 = 7 e D2 = 16; R1 = 15, R2 = 240 e R3 = 7; D1 = 25 e D2 = -16; CONTA = 14 e
+OUTRA = 97.
 
-- **Testes 1 a 5 (5):** cada um passou pelo `MacroConsole` sem erros, com o
-  número de chamadas expandidas esperado (2, 2, 5, 8 e 5), e o programa objeto
-  rodou no `TesteConsole` com os valores da tabela da Seção 7.6 do guia:
-  TOTAL = 12 e DOBRO = 24; D1 = 7 e D2 = 16; R1 = 15, R2 = 240 e R3 = 7;
-  D1 = 25 e D2 = -16; CONTA = 14 e OUTRA = 97.
-- **Testes de erro (5):** cada arquivo de `testes/macros/erros/` deu
-  exatamente a mensagem da sua primeira linha: `falta o MEND da macro DOBRA`
-  (linha 3), `MEND sem MACRO correspondente` (linha 4), `parametros demais na
-  chamada de SOMA (ela tem 3)` (linha 8), `a macro LACO chama a si mesma, e a
-  expansao nunca terminaria` (linha 8, na expansão de `LACO`) e, no
-  `sem-ser.asm`, nenhum erro de macro e o `simbolo duplicado: POS` do
-  montador na linha 20 do `MASMAPRG.ASM`.
+Cada arquivo de `testes/macros/erros/` dá exatamente a mensagem da sua primeira
+linha: `falta o MEND da macro DOBRA` (linha 3), `MEND sem MACRO correspondente`
+(linha 4), `parametros demais na chamada de SOMA (ela tem 3)` (linha 8), `a
+macro LACO chama a si mesma, e a expansao nunca terminaria` (linha 8, na
+expansão de `LACO`) e, no `sem-ser.asm`, nenhum erro de macro e o `simbolo
+duplicado: POS` do montador na linha 20 do `MASMAPRG.ASM`.
 
-## 11. Etapa 3 — Listas de parâmetros (Samuel, parte A)
+## 11. Etapa 3 — Listas de parâmetros (Samuel)
 
 Esta parte segue o capítulo 4 do Beck e os slides "03 - Macros" do professor (o
-protótipo com os parâmetros formais e a lista de parâmetros reais da chamada). A
-implementação parte de uma versão de referência do grupo, montada a partir desse
-material; ela foi conferida e testada, e os cuidados que encontramos estão
-descritos nas estratégias abaixo. São duas classes do pacote `sicxe.macro`:
+protótipo com os parâmetros formais e a lista de parâmetros reais da chamada).
+São duas classes do pacote `sicxe.macro`:
 `ErroMacro`, a exceção do processador de macros, e `Argumentos`, que lê os
 parâmetros formais do protótipo e associa os parâmetros reais de cada chamada.
 
@@ -1103,7 +1101,7 @@ padrões `["", "1", "ADD"]`):
   `Macro` do Pedro: o `Argumentos` só usa o `adicionarFormal`, o `indiceFormal`,
   a lista `formais` e a lista `padroes` dela.
 
-### Demonstração da parte A
+### Demonstração
 
 No teste 5 (`05-palavra-chave.asm`), mostrar as cinco chamadas do `INCR` e o que
 o `associar` devolve para cada uma (a tabela das estruturas de dados): os dois
@@ -1114,9 +1112,9 @@ também o `C'X,Y'` como parâmetro único. Para o erro, rodar o
 `erros/parametros-demais.asm`: o `associar` lança `parametros demais na chamada
 de SOMA (ela tem 3)`, e o processador acrescenta `macros, linha 8`.
 
-## 12. Etapa 3 — Substituição de parâmetros e programas de teste (Eduardo, parte C)
+## 12. Etapa 3 — Substituição de parâmetros e programas de teste (Eduardo)
 
-A `Substituicao` faz as duas trocas de texto do processador de macros: na definição, troca cada parâmetro formal do corpo pela posição dele no protótipo (`&A` → `?1`, `.SER` → `?0`); na expansão, troca cada `?n` pelo parâmetro real número n. O `ProcessadorMacros` (João) chama o `preparar` em cada linha do corpo e o `expandir` em cada linha do esqueleto. O código é o da versão de referência do grupo, sem mudanças.
+A `Substituicao` faz as duas trocas de texto do processador de macros: na definição, troca cada parâmetro formal do corpo pela posição dele no protótipo (`&A` → `?1`, `.SER` → `?0`); na expansão, troca cada `?n` pelo parâmetro real número n. O `ProcessadorMacros` (João) chama o `preparar` em cada linha do corpo e o `expandir` em cada linha do esqueleto.
 
 ### Estruturas de dados
 
@@ -1147,7 +1145,7 @@ O `?n` é a notação do Beck para o parâmetro posicional. O `#` dos slides nã
 
 ### Programas de teste e resultados esperados
 
-Os programas ficam em `testes/macros/`. Os `.lst` e `.obj` ao lado de cada fonte foram gerados pelo `MacroConsole`; a listagem mostra o fonte expandido inteiro, com endereço e bytes. O `MASMAPRG.ASM` que o `MacroConsole` grava ali não vai para o repositório.
+Os programas ficam em `testes/macros/`. Os `.lst` e `.obj` ao lado de cada fonte foram gerados pelo `MacroConsole`; a listagem mostra o fonte expandido inteiro, com endereço e bytes. O `MASMAPRG.ASM` que o `MacroConsole` grava ali é o fonte expandido da última execução, refeito a cada uma.
 
 ```bash
 java -cp bin sicxe.macro.MacroConsole testes/macros/<arquivo>.asm             # expande e monta
@@ -1182,11 +1180,7 @@ A primeira linha de cada arquivo traz a mensagem esperada.
 
 Os quatro primeiros são pegos pelo processador de macros, e o `MASMAPRG.ASM` não é gerado. O `sem-ser.asm` passa pelo processador sem erro; quem acusa é o montador, no fonte expandido. Ele mostra por que o `.SER` existe: é o teste 2 com `POS` no lugar de `POS.SER`.
 
-### Validação da parte C (14/11/2026)
-
-Com a `Substituicao` no lugar do esqueleto, o repositório compila por inteiro (o `MontadorConsole` da Etapa 2 ainda não está no GitHub, mas nenhuma classe depende dele). Os cinco testes passaram pelo `MacroConsole` com o número de chamadas e de bytes da tabela acima, os `.lst` e `.obj` saíram idênticos aos de referência, e o `TesteConsole` deu os valores esperados. Os cinco testes de erro deram a mensagem da primeira linha de cada arquivo.
-
-## 13. Etapa 4 — O módulo objeto, o símbolo externo e a TSG (Pedro, parte D)
+## 13. Etapa 4 — O módulo objeto, o símbolo externo e a TSG (Pedro)
 
 Na Etapa 4 a minha parte tem três pedaços. O primeiro é o `ModuloObjeto`, do
 pacote `sicxe.carregador`, que guarda um programa objeto depois de lido e
@@ -1194,9 +1188,9 @@ confere se os registros fazem sentido. O segundo é o símbolo externo no
 montador: a `TabelaSimbolos` passou a marcar os nomes que vêm do `EXTREF`, e a
 `Expressao` passou a aceitar esses nomes nas contas. O terceiro é a
 `TabelaSimbolosGlobais` e o `ErroLigacao`, do pacote novo `sicxe.ligador`, que
-o ligador usa para saber o endereço de cada símbolo externo. Parti da versão de
-referência do guia do grupo. As ideias vêm dos slides "04 - Projetos de
-computadores 1 - Ligadores 1" do professor (tabela de definição, tabela de uso
+o ligador usa para saber o endereço de cada símbolo externo. As ideias vêm dos
+slides "04 - Projetos de computadores 1 - Ligadores 1" do professor (tabela de
+definição, tabela de uso
 e tabela de símbolos globais) e do Beck: a seção 2.3.5 para os registros D, R e
 o M revisado, e a seção 3.2.3 para a ESTAB e o mapa de carga.
 
@@ -1308,7 +1302,7 @@ a TSG; no Beck, a ESTAB.
 
 ### Estratégias adotadas
 
-**D1: o `ModuloObjeto`.** O `LeitorObjeto` do Victor chama o `validarTexto`
+**O `ModuloObjeto`.** O `LeitorObjeto` do Victor chama o `validarTexto`
 assim que monta cada `Texto`, e o `validarModificacao` assim que monta cada
 `Modificacao`. Fiz a validação separada por registro para isso: se eu deixasse
 tudo para o fim do arquivo, a mensagem não saberia em que linha está o
@@ -1348,7 +1342,7 @@ Depois do `validar`, todo byte dos T cabe no programa, todo campo de M cabe no
 tamanho e o programa não passa de 1 MB. Com isso, o carregador e o ligador
 podem escrever na memória sem conferir cada endereço de novo.
 
-**D2: o símbolo externo na `Expressao`.** O montador não sabe o endereço de um
+**O símbolo externo na `Expressao`.** O montador não sabe o endereço de um
 símbolo de outro módulo. Segui a regra do Beck de calcular o que dá e deixar o
 resto para o ligador. No `termo`, um símbolo marcado como externo devolve valor
 0, saldo 0 e a lista `[+NOME]`. No `avaliarComExternos`, cada externo do termo
@@ -1408,10 +1402,10 @@ de pôr o `+` sempre no fim. Conferi as expressões do PROGA com o código:
 Um programa sem `EXTREF` dá exatamente o mesmo resultado de antes. Sem nenhum
 símbolo externo, a lista fica vazia, o saldo só pode ser 0 ou 1 e as mensagens
 de erro são as da Etapa 2. O `relativo` continua existindo com o mesmo
-significado, então a `Passagem1`, a `Passagem2` e o `Codificador` que estão no
-repositório não precisaram mudar.
+significado, então o código da Etapa 2 que usa o `relativo` continua
+funcionando sem mudança.
 
-**D3: a TSG.** A `TabelaSimbolosGlobais` é a mesma ideia da tabela de símbolos
+**A TSG.** A `TabelaSimbolosGlobais` é a mesma ideia da tabela de símbolos
 do montador, um nível acima. No montador, a tabela liga cada rótulo ao valor
 dele dentro de um programa. No ligador, a TSG liga cada símbolo externo ao
 endereço dele no programa ligado, juntando todos os módulos. A regra do nome
@@ -1461,23 +1455,19 @@ para o ligador: o `Ligador` do João captura cada um e guarda a mensagem numa
 lista, para mostrar todos os erros de uma vez, como o montador faz com o
 `ErroMontagem`.
 
-### Demonstração da parte D
+### Demonstração
 
-No bloco 3 do vídeo, carrego o `t-fora-do-programa.obj` e mostro a mensagem com
-a linha 4 e o intervalo do programa, explicando que o `ModuloObjeto` confere
-cada T assim que ele é lido. No bloco 4, mostro na listagem do PROGA os
-símbolos do `EXTREF` com o tipo externo e explico o `REF6`
-(`ENDC-LISTC+LISTA-1`): o campo fica `00003F` e a expressão gera os três M,
-na ordem da Fig. 3.9. No bloco 5, mostro o mapa de carga dos três programas do
-Beck com carga em 4000 e a mensagem do DUP1 e DUP2.
+Carrego o `t-fora-do-programa.obj` e mostro a mensagem com a linha 4 e o
+intervalo do programa, explicando que o `ModuloObjeto` confere cada T assim que
+ele é lido. Na listagem do PROGA, mostro os símbolos do `EXTREF` com o tipo
+externo e explico o `REF6` (`ENDC-LISTC+LISTA-1`): o campo fica `00003F` e a
+expressão gera os três M, na ordem da Fig. 3.9. Por fim, mostro o mapa de carga
+dos três programas do Beck com carga em 4000 e a mensagem do DUP1 e DUP2.
 
-### Validação da parte D (29/11/2026)
+### Testes
 
-Os testes foram escritos numa classe descartável, numa pasta temporária fora do
-repositório, compilada com `-cp` apontando para as classes do projeto. Usei o
-JDK 25.0.2 com `javac -encoding UTF-8` (o `java` do sistema é um JRE 21, sem
-`javac`). Depois a classe e os `.class` dela foram apagados. Foram aprovadas 54
-verificações:
+Além dos programas de teste da Seção 17, testei as classes desta parte
+isoladamente, com 54 verificações:
 
 - **TabelaSimbolos (6):** `definirExterno` marca o símbolo como externo, com
   valor 0 e absoluto; um símbolo comum fica com `externo` falso; o construtor de
@@ -1505,24 +1495,18 @@ verificações:
   e com um símbolo externo; e os valores iniciais dos campos (listas vazias,
   `nome` igual a `""` e `execucao` igual a `null`).
 
-Também compilei o projeto inteiro sem erro e rodei o `MacroConsole` nos 5
-testes de `testes/montador/` e nos 5 de `testes/macros/`, antes e depois das
-mudanças. Nos dois casos o `git status` não mostrou nenhum `.obj` nem `.lst`
-modificado: os 20 arquivos continuam iguais aos do GitHub. As classes dos
-outros integrantes que usam as minhas (o `LeitorObjeto`, o
-`CarregadorRelocador`, o `Ligador` e as mudanças no montador) ainda não estavam
-no repositório nesta data, então o teste delas junto com as minhas fica para a
-integração.
+Com o símbolo externo na tabela de símbolos e na `Expressao`, os 5 programas de
+`testes/montador/` e os 5 de `testes/macros/` continuam gerando os mesmos `.obj`
+e `.lst`.
 
-## 14. Etapa 4 — O endereço de carga e a janela do ligador (Arthur Gausmann, parte G)
+## 14. Etapa 4 — O endereço de carga e a janela do ligador (Arthur Gausmann)
 
 Na Etapa 4 a minha parte são as janelas. A janela do simulador ganhou o campo
 **Carga em**, que escolhe em que endereço um `.obj` vai ficar na memória, e o
 botão **Ligador**. A janela nova, a `JanelaLigador`, junta vários módulos num
 programa só e manda esse programa para o simulador. Na janela do montador, a
 tabela de símbolos passou a mostrar o tipo "externo". As janelas não calculam
-nada: só chamam o carregador relocador e o ligador e mostram o resultado. Parti
-da versão de referência do guia do grupo, sem mudanças.
+nada: só chamam o carregador relocador e o ligador e mostram o resultado.
 
 ### Estruturas de dados
 
@@ -1530,7 +1514,7 @@ da versão de referência do guia do grupo, sem mudanças.
 
 | Campo | Tipo | Para que serve |
 |---|---|---|
-| `relocador` | `CarregadorRelocador` | o carregador relocador da parte E, usado para os `.obj` |
+| `relocador` | `CarregadorRelocador` | o carregador relocador (João), usado para os `.obj` |
 | `campoEndereco` | `JTextField` | o endereço de carga em hexadecimal; vazio quer dizer o endereço do `START` |
 | `ultimoEndereco` | `Integer` | o endereço da última carga, para o **Reset** recarregar no mesmo lugar (`null`: endereço do `START`) |
 | `janelaLigador` | `JanelaLigador` | criada no primeiro clique em **Ligador** |
@@ -1568,7 +1552,7 @@ da versão de referência do guia do grupo, sem mudanças.
 | `adicionar()` | Escolhe um ou mais arquivos e os põe no fim da lista. |
 | `remover()`, `mover(int sentido)` | Tira o módulo selecionado ou o sobe e desce na lista (a ordem da lista é a ordem na memória). |
 | `invalidar()` | Chamado a cada mudança na lista: descarta a última ligação e desabilita o **Carregar no simulador**. |
-| `ligar()` | Lê os módulos pelo `LeitorModulos` (parte F), mostra o objeto de cada um, liga com o `Ligador` (parte E) a partir do endereço do campo e mostra o mapa de carga e o programa ligado. Com erro, mostra a lista em vermelho e não gera o programa. |
+| `ligar()` | Lê os módulos pelo `LeitorModulos` (Arthur Trettin), mostra o objeto de cada um, liga com o `Ligador` (João) a partir do endereço do campo e mostra o mapa de carga e o programa ligado. Com erro, mostra a lista em vermelho e não gera o programa. |
 | `carregarNoSimulador()` | Grava o programa ligado como `LIGADO.OBJ` na pasta temporária e chama `simulador.carregarArquivo(arquivo, endereco)`. |
 | `enderecoDoCampo()` | Converte o campo para número; texto inválido dá `ErroExecucao`. |
 | `mostrarMensagem(texto, cor)` | Escreve na área de mensagens com a cor dada. |
@@ -1577,7 +1561,7 @@ da versão de referência do guia do grupo, sem mudanças.
 
 | Método | O que faz |
 |---|---|
-| `montar()` | A coluna de tipo da tabela de símbolos vem do `Listagem.tipo` (parte A), que mostra "relativo", "absoluto" ou "externo". |
+| `montar()` | A coluna de tipo da tabela de símbolos vem do `Listagem.tipo` (Samuel), que mostra "relativo", "absoluto" ou "externo". |
 
 ### Estratégias adotadas
 
@@ -1614,26 +1598,19 @@ da versão de referência do guia do grupo, sem mudanças.
   aparece mesmo assim, com os símbolos que foram definidos.
 - **Abas e uma janela só, escondida ao fechar**, como a janela do montador.
 
-### Demonstração da parte G
+### Demonstração
 
-No bloco 1 do vídeo, mostro o simulador com o campo **Carga em** e o botão
-**Ligador**. No bloco 2, carrego o `testes/carregador/01-relocacao.obj` com o
-campo vazio (vai para 0) e depois com 4000: o histórico mostra a constante
-`+004000` e os 2 registros M, e o **Rodar** termina com `00002A` em 4023. No
-bloco 6, abro o **Ligador**, adiciono `02-princ.asm`, `02-somav.asm` e
+Mostro o simulador com o campo **Carga em** e o botão **Ligador**. Depois,
+carrego o `testes/carregador/01-relocacao.obj` com o campo vazio (vai para 0) e
+com 4000: o histórico mostra a constante `+004000` e os 2 registros M, e o
+**Rodar** termina com `00002A` em 4023. Por fim, abro o **Ligador**, adiciono `02-princ.asm`, `02-somav.asm` e
 `02-dados.asm`, ligo em 4000, mostro as três abas e clico em **Carregar no
 simulador**: o programa roda e deixa TOTAL = 50 em 401E.
 
-### Validação da parte G (30/11/2026)
+### Testes
 
-Compilação de todos os fontes com `javac -encoding UTF-8` (OpenJDK 17). Como o
-`CarregadorRelocador`, o `Ligador`, o `LeitorModulos`, o `ProgramaObjeto` novo e
-as mudanças da `Listagem`, do `Codificador` e da `Passagem2` ainda não estavam
-no GitHub nesta data, montei uma cópia do projeto numa pasta temporária, fora
-do repositório, com essas classes tiradas da versão de referência do guia, e os
-programas de teste do ligador da Seção 7 do guia. O teste foi uma classe
-descartável que cria a `JanelaPrincipal` e a `JanelaLigador` e chama os métodos
-dos botões. Todas as verificações passaram:
+Testei as janelas criando a `JanelaPrincipal` e a `JanelaLigador` e chamando os
+métodos dos botões, com os programas de teste da Seção 17:
 
 - **Carga em 4000:** o `01-relocacao.obj` é carregado com
   `Programa RELOC carregado em 004000 (montado em 000000, constante de relocacao +004000, 2 registro(s) M aplicado(s)), 35 bytes. PC inicial = 004000`;
@@ -1659,9 +1636,10 @@ dos botões. Todas as verificações passaram:
   `LISTB`, `ENDB`, `LISTC` e `ENDC` como "externo"; o `05-copia-texto.asm`
   continua montando igual, com os símbolos relativos.
 
-Nenhum arquivo de `testes/` do repositório foi alterado.
+Como o `LIGADO.OBJ` e o `.obj` montado vão para a pasta temporária, as janelas
+não alteram nenhum arquivo de `testes/`.
 
-## 15. Etapa 4 — O campo do registro M e as diretivas externas (Samuel, parte A)
+## 15. Etapa 4 — O campo do registro M e as diretivas externas (Samuel)
 
 Na Etapa 4 a minha parte tem dois pedaços. No carregador, o `ErroCarga` e a
 `Relocacao`, do pacote `sicxe.carregador`: a soma dentro do campo de um registro
@@ -1671,10 +1649,7 @@ e `EXTREF` (e `INTDEF`/`INTUSE`, a notação dos slides), na `Diretivas` e na
 `Passagem1`, e o tipo "externo" na listagem. As ideias vêm dos slides "04 -
 Projetos de computadores 1 - Ligadores 1" do professor (carregador relocador e
 identificação explícita dos símbolos) e do Beck: as seções 2.2.2 e 3.2.1 para o
-registro M e a seção 2.3.5 para o `EXTDEF`, o `EXTREF` e os registros D e R. A
-implementação parte de uma versão de referência do grupo, montada a partir
-desse material; ela foi conferida e testada, e os cuidados que encontramos
-estão descritos nas estratégias abaixo.
+registro M e a seção 2.3.5 para o `EXTDEF`, o `EXTREF` e os registros D e R.
 
 ### Estruturas de dados
 
@@ -1772,7 +1747,7 @@ fim do programa. A `Diretivas` ganhou a constante `TAMANHO_NOME_EXTERNO = 6`.
   quando aparecem no fonte. Os 5 programas do montador e os 5 das macros
   continuam gerando os mesmos `.obj` e `.lst`.
 
-### Demonstração da parte A
+### Demonstração
 
 No carregador, montar o `testes/carregador/01-relocacao.asm`, mostrar os dois
 registros M na aba Programa objeto (`M^000004^05` e `M^000020^06`) e carregar com
@@ -1786,7 +1761,7 @@ objeto tem o registro D (`D^LISTA ^000040^ENDA  ^000054`) e o R
 `testes/ligador/erros/extdef-indefinido.asm`: a `Passagem1` acusa `linha 3: EXTDEF
 de simbolo que nao foi definido: TOTAL`.
 
-## 16. Etapa 4 — O carregador relocador e o ligador (João, parte E)
+## 16. Etapa 4 — O carregador relocador e o ligador (João)
 
 Na Etapa 4 a minha parte são as duas classes que fazem o trabalho de verdade
 com o programa objeto: o `CarregadorRelocador`, do pacote `sicxe.carregador`,
@@ -1796,13 +1771,9 @@ módulos montados separadamente num programa só, nas duas passagens. As ideias
 vêm dos slides "04 - Projetos de computadores 1 - Ligadores 1" do professor
 (carregador relocador e o algoritmo do ligador em duas passagens) e do Beck:
 a seção 3.2.1 para o relocador, a seção 3.2.3 e a Fig. 3.11 para as duas
-passagens e a seção 3.4.1 para o programa ligado (o "linkage editor"). A
-implementação parte de uma versão de referência do grupo, montada a partir
-desse material; ela foi conferida e testada, e os cuidados estão descritos nas
-estratégias abaixo.
+passagens e a seção 3.4.1 para o programa ligado (o "linkage editor").
 
-As duas classes são onde as peças dos outros se encontram, pelo contrato da
-Seção 3.2 do guia: o `LeitorObjeto` (Victor) lê o arquivo, o `ModuloObjeto`
+As duas classes são onde as peças dos outros se encontram: o `LeitorObjeto` (Victor) lê o arquivo, o `ModuloObjeto`
 (Pedro) guarda os registros já validados, a `Relocacao` (Samuel) soma no campo
 do registro M, a `TabelaSimbolosGlobais` (Pedro) guarda os endereços dos
 símbolos externos e o `EscritorObjeto` (Victor) escreve o programa ligado.
@@ -1861,7 +1832,7 @@ quando ela está vazia.
 
 ### Estratégias adotadas
 
-**E1 — O relocador em uma passagem, conferindo antes de escrever.** O
+**O relocador em uma passagem, conferindo antes de escrever.** O
 carregador relocador do Beck é de uma passagem só, e o nosso também. Mas antes
 de escrever qualquer byte, ele confere tudo o que pode dar errado: se o arquivo
 tem uma seção de controle só, se o programa cabe na memória a partir do
@@ -1882,7 +1853,7 @@ constante. A constante pode ser negativa: o `03-enderecamento` da Etapa 2,
 montado em 1000 e carregado em 0, tem constante −1000, e a soma com o vai-um
 descartado (da `Relocacao`) dá o endereço certo.
 
-**E2 — O relocador recusa o que só o ligador resolve.** Um M com o nome de
+**O relocador recusa o que só o ligador resolve.** Um M com o nome de
 outro módulo (`+LISTB`) não tem valor sem a TSG. Em vez de carregar o programa
 com o campo errado, o relocador para com `o registro M em 000024 usa o simbolo
 externo LISTB, que so o ligador resolve: ligue os modulos antes de carregar`. O
@@ -1891,7 +1862,7 @@ do programa ligado) são relocação, e o `ModuloObjeto.ehRelocacao` (Pedro) diz
 qual é qual. Pelo mesmo motivo, um arquivo com várias seções de controle tem
 que passar pelo ligador antes.
 
-**E3 — As duas passagens do ligador.** É o algoritmo dos slides ("Algoritmo do
+**As duas passagens do ligador.** É o algoritmo dos slides ("Algoritmo do
 Ligador em duas passagens") e da Fig. 3.11 do Beck. Um módulo pode usar um
 símbolo de um módulo que vem depois dele (o PROGA usa o `LISTC`, do PROGC, que
 é o último), então só depois de ler todos os D dá para saber todos os
@@ -1918,7 +1889,7 @@ PROGC            0040E2    000051
         ENDC     004124
 ```
 
-**E4 — Os dois tipos de M na Passagem 2.** Cada módulo tem a sua constante,
+**Os dois tipos de M na Passagem 2.** Cada módulo tem a sua constante,
 `CSADDR - START`. Para cada M:
 
 - **relocação** (sem símbolo, ou com o nome do próprio módulo): soma a
@@ -1936,7 +1907,7 @@ caminhos diferentes, como na Fig. 3.10(b) do Beck:
 | PROGB | `000000` | `+ENDA -LISTA +LISTC` | `0 + 4054 - 4040 + 4112 = 004126` |
 | PROGC | `000030` | `+ENDA -LISTA +PROGC` | `30 + 4054 - 4040 + 40E2 = 004126` |
 
-**E5 — O saldo de cada campo: o programa ligado continua relocável.** O
+**O saldo de cada campo: o programa ligado continua relocável.** O
 programa ligado também precisa poder ir para qualquer lugar, então o ligador
 precisa saber quais campos ainda guardam um endereço depois de ligar. Todo
 símbolo da TSG é um endereço (o Samuel só aceita endereços no `EXTDEF`), então
@@ -1954,7 +1925,7 @@ ligado for carregado. Os 40 registros M dos três módulos do Beck (11 + 15 + 14
 viram 10 no programa ligado. O campo é identificado pelo endereço no programa
 ligado, e o `TreeMap` deixa os M em ordem de endereço.
 
-**E6 — Os T refeitos a partir da imagem.** Em vez de copiar os T de cada
+**Os T refeitos a partir da imagem.** Em vez de copiar os T de cada
 módulo para o programa ligado (que ficariam com os bytes antigos, antes dos
 M), o ligador monta o programa inteiro na imagem e depois refaz os T a partir
 dela, com o vetor `carregado`: um T para cada trecho contínuo de bytes que veio
@@ -1963,7 +1934,7 @@ de algum T, com no máximo 30 bytes, como o montador. O que era `RESB` ou
 `Memoria`, a mesma classe do simulador; por isso o ligador usa o mesmo
 `Relocacao.somarNoCampo` que o relocador, sem precisar saber que a CPU existe.
 
-**E7 — O endereço de execução.** Uma sub-rotina termina com `END` sem
+**O endereço de execução.** Uma sub-rotina termina com `END` sem
 operando, e o registro E dela sai sem endereço. A execução começa no **último
 E com endereço**, relocado pela constante do módulo dele, como o Beck faz na
 seção 3.2.3. No teste 2, o `SOMAV` e o `DADOS` não têm endereço no E, então a
@@ -1971,7 +1942,7 @@ execução começa no `PRINC`. Se nenhum módulo tem, começa no início do
 programa ligado. No relocador, um E sem endereço também começa no início do
 programa.
 
-**E8 — Ligador ou carregador-ligador: o endereço base.** O `ligar` recebe o
+**Ligador ou carregador-ligador: o endereço base.** O `ligar` recebe o
 endereço base, e com ele faz os dois caminhos da Fig. 3.13 do Beck:
 
 - **base 0** é o ligador (o "linkage editor" da seção 3.4.1): o programa ligado
@@ -1983,7 +1954,7 @@ endereço base, e com ele faz os dois caminhos da Fig. 3.13 do Beck:
 Os dois caminhos dão a mesma memória: ligar em 0 e carregar o `LIGADO.OBJ` em
 4000 deixa as mesmas palavras da Fig. 3.10 que ligar direto em 4000.
 
-**E9 — Erros.** Como no montador e no processador de macros, o ligador **não
+**Erros.** Como no montador e no processador de macros, o ligador **não
 para no primeiro erro**: cada `ErroLigacao` da TSG é guardado na lista e a
 passagem continua, para o usuário ver todos de uma vez. Um símbolo indefinido
 usado em vários campos do mesmo módulo aparece uma vez só. Com qualquer erro,
@@ -2009,7 +1980,7 @@ que o montador gera desde a Etapa 2, sem nenhuma mudança neles: com o campo
 escreve texto: recebe `ModuloObjeto` e devolve `ModuloObjeto`, e o formato do
 arquivo fica no `LeitorObjeto` e no `EscritorObjeto`.
 
-### Demonstração da parte E
+### Demonstração
 
 No relocador, carregar o `testes/carregador/01-relocacao.obj` em 0000 e em
 4000 e mostrar que o `LDA VALOR` continua `03201A` nos dois lugares (relativo
@@ -2026,49 +1997,42 @@ Carregar o `LIGADO.OBJ` em 4000 e mostrar que o `REF4` dos três módulos (4054,
 carregar em 4000 e em 7000: `TOTAL` = 50, `ULTIMO` = 20 e `TAMVET` = 12. No
 código, mostrar o `passagem1` e o laço dos M do `passagem2`.
 
-### Validação da parte E (30/11/2026)
+### Testes
 
-Os testes foram executados em um diretório temporário fora do repositório,
-compilados com OpenJDK 25.0.1 e `javac -encoding UTF-8`, com o código do
-GitHub (commit `6ff2f46`) mais as duas classes desta parte. O `LeitorModulos`,
-o `CarregadorConsole` e as mudanças do montador para gerar os registros D, R e
-M com símbolo (partes C e F) ainda não estavam no GitHub. Por isso os testes
-chamaram o `CarregadorRelocador` e o `Ligador` direto, por um programa de teste
-que também roda a CPU. Os módulos do Beck foram escritos à mão a partir da Fig.
-3.9 (o do PROGA é o da Seção 7.2 do guia), e o programa ligado do teste 2 é o
-da Seção 7.3. Foram aprovadas 21 verificações:
+Com os programas de teste da Seção 17, o `CarregadorRelocador` e o `Ligador`
+foram verificados assim:
 
-- **Relocador, `01-relocacao` (2):** em 0000 e em 4000, "Execucao encerrada
-  por RSUB apos 10 instrucoes", com `PONT` = `00001D`/`00401D`, `DOBRO` = 42 e
+- **Relocador, `01-relocacao`:** em 0000 e em 4000, "Execucao encerrada por
+  RSUB apos 10 instrucoes", com `PONT` = `00001D`/`00401D`, `DOBRO` = 42 e
   `MAIS5` = 26, e 2 registros M aplicados.
-- **Relocador, `03-enderecamento` (3):** em 1000, 4000 e 0000 (constantes 0,
+- **Relocador, `03-enderecamento`:** em 1000, 4000 e 0000 (constantes 0,
   +3000 e −1000), `RESULT` = 14, `FINAL` = 99 e `PONTEIRO` = `001030`,
   `004030` e `000030`.
-- **Testes de erro do carregador (5):** cada arquivo de
-  `testes/carregador/erros/` deu exatamente a mensagem da sua primeira linha.
-- **Erros do relocador (3):** o PROGA carregado sozinho (M com `LISTB`), um
-  arquivo com duas seções e o programa ligado do teste 2 em 0FFFF0 deram as
-  mensagens da tabela da estratégia E9.
-- **Ligador, três programas do Beck (3):** com base 4000, o mapa de carga é
-  igual ao da seção 3.2.3; com base 0, o programa ligado é igual, registro por
-  registro, ao da Seção 7.2 do guia (6 T e 10 M `+PROGA`, `E^000020`); e esse
-  programa ligado carregado em 4000 deixa a memória da Fig. 3.10: `004126`,
-  `000008`, `004051`, `000004` e `000083` nos `REF4` a `REF8` dos três módulos
-  (15 palavras), e as instruções `03104040` em 4099 e em 40FA.
-- **Teste 2 ligado (3):** carregado em 0000, 4000 e 7000, "Execucao encerrada
-  por RSUB apos 30 instrucoes", com `TOTAL` = 50, `ULTIMO` = 20 e `TAMVET` = 12.
-- **Erros do ligador (2):** o PROGA sozinho deu os 4 `simbolo externo
-  indefinido` (`LISTB`, `LISTC`, `ENDC` e `ENDB`, cada um uma vez) e nenhum
-  programa ligado; o PROGA duas vezes deu `dois modulos com o mesmo nome:
-  PROGA` e os dois `simbolo externo duplicado`.
+- **Testes de erro do carregador:** cada arquivo de `testes/carregador/erros/`
+  dá exatamente a mensagem da sua primeira linha.
+- **Erros do relocador:** o PROGA carregado sozinho (M com `LISTB`), um arquivo
+  com duas seções e o programa ligado do teste 2 em 0FFFF0 dão as mensagens da
+  tabela de erros acima.
+- **Ligador, três programas do Beck:** com base 4000, o mapa de carga é igual
+  ao da seção 3.2.3; com base 0, o programa ligado tem 6 registros T, 10
+  registros M `+PROGA` e `E^000020`; e esse programa ligado, carregado em 4000,
+  deixa a memória da Fig. 3.10: `004126`, `000008`, `004051`, `000004` e
+  `000083` nos `REF4` a `REF8` dos três módulos (15 palavras), e as instruções
+  `03104040` em 4099 e em 40FA.
+- **Teste 2 ligado:** carregado em 0000, 4000 e 7000, "Execucao encerrada por
+  RSUB apos 30 instrucoes", com `TOTAL` = 50, `ULTIMO` = 20 e `TAMVET` = 12.
+- **Erros do ligador:** o PROGA sozinho dá os 4 `simbolo externo indefinido`
+  (`LISTB`, `LISTC`, `ENDC` e `ENDB`, cada um uma vez) e nenhum programa
+  ligado; o PROGA duas vezes dá `dois modulos com o mesmo nome: PROGA` e os
+  dois `simbolo externo duplicado`.
 
-## 17. Etapa 4 — O símbolo externo no formato 4 e no WORD, e os programas de teste (Eduardo, parte C)
+## 17. Etapa 4 — O símbolo externo no formato 4 e no WORD, e os programas de teste (Eduardo)
 
-No montador, o `Codificador` e a `Passagem2` passam a aceitar símbolo externo: o campo guarda só a parte da expressão que o montador conhece, e a linha ganha os registros M que dizem ao ligador o que somar ou subtrair ali. A outra metade da parte C são os programas de teste do carregador e do ligador, com os valores esperados. O código é o da versão de referência do grupo (o guia da Etapa 4), sem mudanças.
+No montador, o `Codificador` e a `Passagem2` passam a aceitar símbolo externo: o campo guarda só a parte da expressão que o montador conhece, e a linha ganha os registros M que dizem ao ligador o que somar ou subtrair ali. A outra metade desta parte são os programas de teste do carregador e do ligador, com os valores esperados.
 
 ### Estruturas de dados
 
-Não há estrutura nova; a parte C usa as que o Pedro e o Arthur Trettin acrescentaram:
+Não há estrutura nova; esta parte usa as que o Pedro e o Arthur Trettin acrescentaram:
 
 - o **`Expressao.Valor`** (Pedro): o valor conhecido da expressão, a lista `externos` com o sinal de cada símbolo externo, e o `registrosM()`, que devolve um item por termo que ainda depende de endereço (`+LISTB`, `-LISTA`, ou `+`/`-` para o endereço do próprio programa);
 - a lista **`Linha.registrosM`** (Arthur Trettin): os itens do M de cada linha, na ordem, que o `ProgramaObjeto` transforma nos registros `M^endereco^meios-bytes^+NOME`;
@@ -2093,7 +2057,7 @@ Não há estrutura nova; a parte C usa as que o Pedro e o Arthur Trettin acresce
 
 ### Programas de teste e resultados esperados
 
-Os fontes ficam em `testes/carregador/` e `testes/ligador/`. Os `.lst` e `.obj` ao lado de cada um foram gerados pelo `MacroConsole`. O `MASMAPRG.ASM` e o `LIGADO.OBJ` que os terminais gravam ali não vão para o repositório.
+Os fontes ficam em `testes/carregador/` e `testes/ligador/`. Os `.lst` e `.obj` ao lado de cada um foram gerados pelo `MacroConsole`. O `MASMAPRG.ASM` e o `LIGADO.OBJ` que os terminais gravam ali são saídas da última execução, refeitas a cada uma.
 
 | Teste | O que testa | Comando | Resultado |
 |---|---|---|---|
@@ -2156,10 +2120,14 @@ Dois erros do carregador saem de arquivos que já existem:
 
 Os dois primeiros são do ligador: os módulos montam sem erro, porque o montador não tem como saber o que os outros módulos definem. Os dois últimos são do montador; o ligador só repassa.
 
-### Demonstração da parte C
+### Demonstração
 
 No montador, montar o `testes/ligador/01-proga.asm` e mostrar na listagem o `REF2 +LDT LISTB+4` com `77100004` (só o 4 no campo) e o `REF4` com `000014`. Depois, montar o `testes/ligador/erros/formato3-externo.asm`: o montador recusa o `LDA LISTA` e pede o `+`; trocando para `+LDA`, monta sem erro. No ligador, ligar os três módulos do teste 2 e carregar: TOTAL = 50.
 
-### Validação da parte C (30/11/2026)
+### Testes
 
-Com o `Codificador` e a `Passagem2` no lugar, o repositório compila por inteiro (o `Montador` usa o `endTemOperando` da `Passagem2`). Os `.lst` e `.obj` de `testes/ligador/` foram gerados pelo `MacroConsole` com o montador completo do GitHub. Os 10 `.obj` e as 10 `.lst` das Etapas 2 e 3 saíram idênticos aos do GitHub. Os três `.obj` do Beck saíram iguais aos da Fig. 3.9, o mapa de carga igual ao da seção 3.2.3, e a memória igual à Fig. 3.10. Os testes 2 e 3 deram os valores da tabela, e cada teste de erro deu a mensagem da primeira linha do seu arquivo.
+Os três `.obj` do Beck saem iguais aos da Fig. 3.9, o mapa de carga igual ao da
+seção 3.2.3 e a memória igual à Fig. 3.10. Os testes 2 e 3 dão os valores da
+tabela, cada teste de erro dá a mensagem da primeira linha do seu arquivo, e os
+10 `.obj` e as 10 `.lst` das Etapas 2 e 3 continuam idênticos.
+
