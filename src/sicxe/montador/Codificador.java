@@ -64,17 +64,27 @@ public final class Codificador {
         boolean e = linha.formato4;
         int campo;                      // o disp (12 bits) ou o endereco (20 bits)
 
+        boolean temExterno = alvo != null && !alvo.externos.isEmpty();
         if (alvo == null) {             // RSUB: nao tem operando
             campo = 0;
         } else if (e) {
-            if (alvo.valor < 0 || alvo.valor > 0xFFFFF) {
+            // Com externo, o campo guarda so a parte conhecida (LISTB+4 -> 4),
+            // que pode ser negativa (LISTB-4): o ligador soma o resto.
+            int minimo = temExterno ? -0x80000 : 0;
+            if (alvo.valor < minimo || alvo.valor > 0xFFFFF) {
                 throw new ErroMontagem("valor nao cabe nos 20 bits do formato 4: " + alvo.valor);
             }
-            campo = alvo.valor;
-            if (alvo.relativo) {        // endereco do programa: corrigir se ele mudar de lugar
+            campo = alvo.valor & 0xFFFFF;
+            if (!alvo.registrosM().isEmpty()) {     // endereco: corrigir na carga ou na ligacao
                 linha.enderecoModificacao = linha.endereco + 1;
                 linha.meiosBytesModificacao = 5;
+                linha.registrosM = alvo.registrosM();
             }
+        } else if (temExterno) {
+            // Beck, secao 2.3.5: o endereco do externo nao tem relacao com o
+            // PC nem com a base, entao so cabe nos 20 bits do formato 4.
+            throw new ErroMontagem("simbolo externo so no formato 4: use +" + linha.operacao
+                    + " " + linha.operando);
         } else if (!alvo.relativo) {    // numero fixo: vai direto no disp
             if (alvo.valor < 0 || alvo.valor > 4095) {
                 throw new ErroMontagem("o valor " + alvo.valor

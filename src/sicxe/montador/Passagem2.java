@@ -6,6 +6,7 @@ public class Passagem2 {
     private final TabelaSimbolos simbolos;
     private Integer base = null;        // null = nenhum BASE em vigor
     private int enderecoExecucao;
+    private boolean endTemOperando;     // END sem operando: registro E sem endereco
 
     public Passagem2(TabelaSimbolos simbolos) {
         this.simbolos = simbolos;
@@ -33,6 +34,10 @@ public class Passagem2 {
             case "ORG":
             case "RESB":
             case "RESW":
+            case "EXTDEF":
+            case "EXTREF":
+            case "INTDEF":
+            case "INTUSE":
                 return;
             case "BASE":
                 base = valor(linha).valor;
@@ -43,17 +48,20 @@ public class Passagem2 {
             case "END":
                 if (linha.operando != null) {
                     enderecoExecucao = valor(linha).valor;
+                    endTemOperando = true;
                 }
                 return;
             case "BYTE":
                 linha.codigo = Diretivas.bytesDeByte(linha.operando);
                 return;
             case "WORD":
-                Expressao.Valor v = valor(linha);
+                Expressao.Valor v = valorComExternos(linha);
                 linha.codigo = Diretivas.bytesDeWord(v.valor);
-                if (v.relativo) {       // WORD com rotulo guarda um endereco: corrigir na relocacao
+                // WORD com rotulo ou com externo guarda um endereco: corrigir na carga ou na ligacao
+                if (!v.registrosM().isEmpty()) {
                     linha.enderecoModificacao = linha.endereco;
                     linha.meiosBytesModificacao = 6;
+                    linha.registrosM = v.registrosM();
                 }
                 return;
             default:
@@ -61,7 +69,7 @@ public class Passagem2 {
                 if (TabelaInstrucoes.formato(op) == 2) {
                     linha.codigo = Codificador.formato2(linha, opcode);
                 } else {
-                    Expressao.Valor alvo = TabelaInstrucoes.semOperando(op) ? null : valor(linha);
+                    Expressao.Valor alvo = TabelaInstrucoes.semOperando(op) ? null : valorComExternos(linha);
                     linha.codigo = Codificador.formato34(linha, opcode, alvo, base);
                 }
         }
@@ -71,7 +79,16 @@ public class Passagem2 {
         return Expressao.avaliar(linha.expressao, simbolos, linha.endereco);
     }
 
+    // So as instrucoes e o WORD aceitam simbolo externo (Etapa 4).
+    private Expressao.Valor valorComExternos(Linha linha) {
+        return Expressao.avaliarComExternos(linha.expressao, simbolos, linha.endereco);
+    }
+
     public int getEnderecoExecucao() {
         return enderecoExecucao;
+    }
+
+    public boolean endTemOperando() {
+        return endTemOperando;
     }
 }
