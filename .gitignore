@@ -1,0 +1,26 @@
+# Compilação (compilar.sh / compilar.bat)
+bin/
+*.class
+fontes.txt
+*.jar
+
+# Saídas geradas a cada execução do processador de macros e do ligador
+MASMAPRG.ASM
+LIGADO.OBJ
+
+# Documentos em PDF
+*.pdf
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+nbproject/
+out/
+
+# Sistema
+.DS_Store
+Thumbs.db
