@@ -82,7 +82,7 @@ O mesmo `.jar` também roda as ferramentas de terminal, trocando `-cp bin` por `
 | **Montador** | Abre a janela do montador |
 | **Ligador** | Abre a janela do ligador |
 
-A tela mostra a memória (os bytes escritos pela última instrução ficam destacados), os registradores (os que mudaram ficam em verde), o histórico de execução, a última instrução executada e a situação da CPU. A execução para no `RSUB` com `L = 0` ou num erro (opcode desconhecido, divisão por zero, endereço fora da memória), e a mensagem aparece embaixo.
+A tela mostra a memória (os bytes escritos pela última instrução ficam destacados), os registradores (os que mudaram ficam em verde), o histórico de execução, a última instrução executada e a situação da CPU. A execução para no `RSUB` com `L = 0`, num `J` para a própria instrução ou num erro (opcode desconhecido, divisão por zero, endereço fora da memória), e a mensagem aparece embaixo.
 
 ### Montador
 
@@ -262,7 +262,7 @@ rotulo   operacao operando
 - `#` imediato, `@` indireto, `,X` indexado, `+` formato 4. O operando não tem espaços.
 - Expressões com `+`, `-`, `*`, `/` e `*` sozinho para o endereço atual (sem parênteses).
 - Diretivas: `START`, `END`, `BYTE`, `WORD`, `RESB`, `RESW`, `EQU`, `ORG`, `BASE`, `NOBASE`, `EXTDEF`, `EXTREF`, `INTDEF` e `INTUSE`.
-- A execução termina no `RSUB` com o registrador `L` valendo 0 (por exemplo, `CLEAR L` antes do último `RSUB`).
+- A execução termina no `RSUB` com o registrador `L` valendo 0 (por exemplo, `CLEAR L` antes do último `RSUB`) ou num `J` para a própria linha (`FIM J FIM`).
 
 ### Macros
 
@@ -325,4 +325,4 @@ O `MacroConsole` também regrava o `.lst` e o `.obj` ao lado do fonte; com o có
 
 ## Integrantes
 
-Samuel, Victor, Eduardo, Pedro, João, Arthur Trettin e Arthur Gausmann. A divisão de cada etapa está no [`DOCUMENTACAO.md`](DOCUMENTACAO.md).
+Samuel, Victor, Eduardo, Pedro, João, Arthur Trettin e Arthur Gausmann. A partir da Etapa 2, cada seção do [`DOCUMENTACAO.md`](DOCUMENTACAO.md) traz o nome de quem desenvolveu aquela parte.
