@@ -2315,7 +2315,7 @@ O processador de macros e o montador não se conhecem: um transforma texto em te
 | `macros` | O `ProcessadorMacros.Resultado`: fonte expandido, tabela de macros, número de chamadas expandidas e os erros das macros. |
 | `montagem` | O `Montador.Resultado` da montagem do fonte expandido. É `null` se o processador de macros achou erro. |
 
-A constante `ARQUIVO_EXPANDIDO` vale `MASMAPRG.ASM`, o nome que o enunciado pede para o fonte expandido.
+A constante `ARQUIVO_EXPANDIDO` vale `MASMAPRG.ASM`, o nome do arquivo onde o fonte expandido é gravado.
 
 ### Funções desenvolvidas
 
@@ -2395,8 +2395,6 @@ Para ser ligado, um módulo precisa dizer o que oferece e o que usa de fora. O `
 - **O `LeitorModulos` escolhe pela extensão.** Se o arquivo termina em `.asm`, passa pelo `MacroMontador.processar`, que não grava nada no disco, e o objeto resultante vai para o `LeitorObjeto`. Qualquer outra extensão é lida como objeto. É a esteira inteira do trabalho (macros, montador, ligador) numa chamada.
 - **Erro num `.asm` vira `ErroLigacao`.** A mensagem diz o arquivo e o primeiro erro, e quantos mais há: `formato3-externo.asm nao montou: montador (MASMAPRG.ASM), linha 6: simbolo externo so no formato 4: use +LDA LISTA`.
 
-**Limitações conhecidas do `CarregadorConsole`.** Os endereços de palavra pedidos depois do endereço de carga não são validados: um que não seja hexadecimal, ou que passe do fim da memória (7FFF), termina com a exceção do Java em vez de uma mensagem.
-
 ### Programas de teste e resultados esperados
 
 O programa objeto do PROGA (`testes/ligador/01-proga.obj`) sai igual ao da Fig. 3.9 do Beck:
@@ -2448,3 +2446,7 @@ Os erros do carregador (`testes/carregador/erros/`) e do terminal:
 | `01-relocacao.obj` carregado em `8000` | `Erro ao carregar: o programa RELOC (41 bytes) nao cabe na memoria a partir de 008000 (a memoria vai ate 007FFF)` |
 | endereço de carga `XYZ` | `Endereco de carga invalido (use hexadecimal): XYZ` |
 | arquivo que não existe | `Erro ao carregar: nao foi possivel ler o arquivo: nao-existe.obj` |
+| endereço de palavra `ZZZ` | `endereco invalido (use hexadecimal): ZZZ` |
+| endereço de palavra `9000` | `Endereco fora da memoria: 009000` |
+
+Os dois últimos não interrompem a lista: as outras palavras pedidas continuam sendo mostradas. O `TesteConsole` trata os endereços de palavra do mesmo jeito.
