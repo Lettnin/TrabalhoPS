@@ -7,10 +7,10 @@ cada seção descreve uma parte de uma etapa, com o nome de quem a desenvolveu.
 
 | Etapa | Assunto | Seções |
 |---|---|---|
-| 1 | Simulador: memória, registradores, CPU e interface gráfica | 1 a 4 |
-| 2 | Montador de duas passagens | 5 a 8 |
-| 3 | Processador de macros de uma passagem | 9 a 12 |
-| 4 | Carregador relocador e ligador | 13 a 17 |
+| 1 | Simulador: memória, registradores, CPU e interface gráfica | 1 a 4 e 18 |
+| 2 | Montador de duas passagens | 5 a 8 e 19 |
+| 3 | Processador de macros de uma passagem | 9 a 12 e 20 |
+| 4 | Carregador relocador e ligador | 13 a 17 e 21 |
 
 Como compilar, executar e rodar os testes está no `README.md`.
 
@@ -2131,3 +2131,320 @@ seção 3.2.3 e a memória igual à Fig. 3.10. Os testes 2 e 3 dão os valores d
 tabela, cada teste de erro dá a mensagem da primeira linha do seu arquivo, e os
 10 `.obj` e as 10 `.lst` das Etapas 2 e 3 continuam idênticos.
 
+## 18. Etapa 1 — A CPU, o carregador e o Main (Arthur Trettin)
+
+A `CPU` junta as peças da máquina: busca e decodifica cada instrução, manda executar e guarda o estado da execução (parada, erro, mensagem). O `Carregador` põe um programa de teste na memória, o `TesteConsole` roda um programa sem janela e o `Main` monta o sistema e abre a interface.
+
+### Estruturas de dados
+
+**`CPU`** guarda as peças que recebe ou cria e o estado da execução:
+
+| Campo | O que guarda |
+|---|---|
+| `mem`, `regs` | A `Memoria` e os `Registradores` que a CPU usa (vêm do `Main`). |
+| `decodificador`, `ender`, `instrMemoria`, `instrRegistrador` | As peças criadas no construtor: o `Decodificador`, o `Enderecamento` e as duas classes que executam as instruções. |
+| `parada` | `true` quando não há nada para executar. Começa `true`: sem programa, `passo()` não faz nada. |
+| `erro` | `true` quando a execução parou por erro e não por `RSUB`. |
+| `mensagem` | O texto que a interface mostra na barra de status. Começa com `Nenhum programa carregado.` |
+| `ultimaInstrucao`, `textoUltimaInstrucao` | A última instrução decodificada e o texto dela (`LDA #5`), para o histórico. |
+| `enderecoInicial` | Onde a execução começou, para o `reset()` voltar ao mesmo ponto. |
+| `contadorInstrucoes` | Quantas instruções foram executadas (um `long`). |
+
+**`Carregador.ResultadoCarga`** é o que o `Carregador` devolve: `nomePrograma`, `enderecoInicial` (onde o programa foi colocado), `enderecoExecucao` (onde a execução começa) e `bytesCarregados`.
+
+O `Resultado` (`enum`) que a CPU usa para saber se uma instrução foi tratada está descrito na seção 1.
+
+### Funções desenvolvidas
+
+| Classe | Método | O que faz |
+|---|---|---|
+| `CPU` | `CPU(mem, regs)` | Cria o decodificador, o `Enderecamento` e as duas classes de instruções. |
+| `CPU` | `passo()` | Executa exatamente uma instrução (ver as estratégias). Não faz nada se a CPU está parada. |
+| `CPU` | `executarTudo(limite)` | Dá passos até parar ou até chegar ao limite de instruções. Passando do limite, para com erro. |
+| `CPU` | `prepararExecucao(endereco)` | Zera os registradores, põe o PC no endereço, zera o contador e libera a execução (`parada = false`). |
+| `CPU` | `reset()` | O mesmo que `prepararExecucao` com o último endereço inicial. |
+| `CPU` | `isParada`, `isErro`, `getMensagem`, `getUltimaInstrucao`, `getTextoUltimaInstrucao`, `getContadorInstrucoes`, `getEnderecoInicial`, `getDecodificador` | Leitura do estado, usada pela interface e pelos terminais. |
+| `Carregador` | `carregar(arquivo, mem)` | Lê o arquivo e escreve os bytes na memória. Devolve o `ResultadoCarga`. |
+| `TesteConsole` | `main(args)` | Carrega um programa, roda mostrando uma linha por instrução e imprime as palavras de memória pedidas. |
+| `Main` | `main(args)` | Cria a `Memoria`, os `Registradores` e a `CPU`, e abre a `JanelaPrincipal`. |
+
+**O que o `Carregador` aceita.** Cada linha do arquivo é de um destes tipos:
+
+| Linha | Exemplo | O que faz |
+|---|---|---|
+| vazia, ou começando com `#` ou `;` | `# Teste 1` | Ignorada. |
+| `START <hex>` | `START 0000` | Endereço onde a execução começa. |
+| `<endereço>: <bytes>` | `0000: 01 00 05` | Grava os bytes em sequência, a partir do endereço. |
+| `H` do programa objeto | `H^SOMA  ^000000^00000C` | Nome (6 caracteres) e endereço inicial. |
+| `T` do programa objeto | `T^000000^03^010005` | Endereço, quantidade de bytes e os bytes. |
+| `E` do programa objeto | `E^000000` | Endereço de execução. |
+| `M` do programa objeto | `M^000001^05` | Aceito e ignorado: nesta carga o programa vai para o endereço do `H`. |
+
+Sem registro `E` nem `START`, a execução começa no endereço inicial. Os `^` são ignorados.
+
+**Erros do `Carregador`.** Todos são `ErroExecucao`, então a interface mostra a mensagem e continua aberta:
+
+| Situação | Mensagem |
+|---|---|
+| Linha que não é de nenhum tipo acima | `Linha N nao reconhecida: ...` |
+| Arquivo sem nenhum dado | `O arquivo nao contem nenhum dado carregavel.` |
+| Dígito que não é hexadecimal | `Valor hexadecimal invalido no arquivo: ...` |
+| Registro cortado no meio | `Registro incompleto no arquivo objeto.` |
+| Arquivo ilegível | `Nao foi possivel ler o arquivo: ...` |
+
+### Estratégias adotadas
+
+- **O PC avança antes de executar.** No `passo()` a ordem é: limpar o destaque das escritas recentes, decodificar, pôr o PC em `endereco + tamanho` e só então executar. As instruções relativas ao PC e o `JSUB` precisam do endereço da próxima instrução, não da atual.
+- **Duas classes de instruções, uma de cada vez.** A CPU tenta `InstrucoesMemoria`; se ela responde `NAO_TRATADA`, tenta `InstrucoesRegistrador`; se as duas recusam, a instrução é reconhecida mas não implementada, e a CPU para com `Instrucao reconhecida mas nao implementada: <mnemônico>`.
+- **Erro não derruba o programa.** Toda `ErroExecucao` é capturada dentro do `passo()`: a CPU fica parada, `erro` vira `true` e a mensagem vira `ERRO: ...`. Nenhum erro de execução chega à tela como erro do Java.
+- **Parada normal.** Quando a instrução devolve `PARAR` (`RSUB` com L = 0, ou `J` para si mesmo), a mensagem é `Execucao encerrada por <mnemônico> apos N instrucoes.`
+- **O contador só conta o que executou.** Ele sobe depois que a instrução foi executada, então uma instrução que dá erro não entra na conta.
+- **Limite contra laço infinito.** `executarTudo(limite)` para com `ERRO: limite de N instrucoes atingido (provavel laco infinito).` O `CarregadorConsole` usa 100000. Um laço que não é `J` para si mesmo (`VOLTA LDA #1` seguido de `J VOLTA`) cai nesse limite.
+- **O `TesteConsole` não tem limite.** Ele repete `passo()` até a CPU parar e imprime uma linha por instrução (endereço, instrução, A, X, L, B e CC). Serve para os programas de teste da Etapa 1, que sempre terminam. Para um programa que pode não terminar, o `CarregadorConsole` é o terminal indicado.
+- **`reset()` não recarrega o programa.** Ele só volta registradores, PC e contador. A memória continua como o programa deixou; para voltar ao estado inicial é preciso carregar de novo.
+- **O `Carregador` escreve direto na memória que recebe.** A carga segura (num rascunho, para não deixar o programa pela metade se houver erro) é feita pela `JanelaPrincipal`, que passa uma memória de rascunho.
+- **O `Main` usa o `invokeLater` do Swing** para criar a janela na thread certa, e ignora uma falha ao pôr a aparência do sistema, porque a janela funciona do mesmo jeito. A memória é criada com `Memoria.TAMANHO_PADRAO`, 32 KB.
+
+### Programas de teste e resultados esperados
+
+Os programas e os valores esperados de `testes/*.hex` e `testes/erros/` estão na seção 4. Para rodar:
+
+```bash
+java -cp bin sicxe.io.TesteConsole testes/01-soma.hex 0100
+```
+
+O `01-soma.hex` imprime uma linha por instrução e termina com `Execucao encerrada por RSUB apos 4 instrucoes.` e `memoria[000100] = 000008  (8)`. Os endereços são hexadecimais e todos são lidos como uma palavra de 3 bytes.
+
+## 19. Etapa 2 — O programa objeto e o montador integrado (Arthur Trettin)
+
+Esta parte transforma o resultado das passagens em arquivos. O `ProgramaObjeto` escreve o programa objeto no formato do Beck, que o `Carregador` da Etapa 1 já lê. O `Montador` liga o analisador, as duas passagens e a listagem numa chamada só, e o `MontadorConsole` faz o mesmo pelo terminal.
+
+### Estruturas de dados
+
+**`Montador.Resultado`** é tudo o que uma montagem produz:
+
+| Campo | O que guarda |
+|---|---|
+| `linhas` | As `Linha` já preenchidas pelas duas passagens. |
+| `simbolos` | A `TabelaSimbolos` da montagem. |
+| `erros` | Uma mensagem por erro, no formato `linha N: ...`. |
+| `nomePrograma`, `enderecoInicial`, `tamanhoPrograma`, `enderecoExecucao` | Os dados do registro H e do E. |
+| `programaObjeto` | O texto do objeto. Fica vazio se houve erro. |
+| `listagem` | O texto da listagem. É gerada sempre, com ou sem erro. |
+
+`temErros()` diz se a lista de erros tem algo.
+
+**`ProgramaObjeto`** é uma classe só de método estático (o construtor é privado). Durante a geração guarda três coisas: os registros T já fechados (`textos`), os bytes do T que está sendo montado (`bytesDoT`) e o endereço onde esse T começa (`inicioDoT`). A constante `MAXIMO_POR_REGISTRO` vale 30.
+
+Das `Linha`, ele lê `endereco`, `codigo` (os bytes que a Passagem 2 gerou), `enderecoModificacao` (onde começa o campo a corrigir) e `meiosBytesModificacao` (5 no formato 4, 6 no `WORD`, 0 se a linha não tem registro M).
+
+### Funções desenvolvidas
+
+| Classe | Método | O que faz |
+|---|---|---|
+| `Montador` | `montar(fonte)` | Analisa cada linha, roda a Passagem 1 e a 2, junta os erros, gera a listagem e, se não houve erro, o programa objeto. |
+| `Montador` | `montarArquivo(arquivo)` | Lê um `.asm`, chama o `montar` e grava ao lado dele o `.lst` (sempre) e o `.obj` (só sem erro). |
+| `Montador` | `lerLinhas(arquivo)` | Lê o arquivo em UTF-8 e separa as linhas, aceitando `\n` e `\r\n`. |
+| `Montador` | `gravar(arquivo, texto)` | Grava um texto em UTF-8. |
+| `Montador` | `semExtensao(caminho)` | `testes/montador/01-soma.asm` → `testes/montador/01-soma`. Um ponto numa pasta não conta como extensão. |
+| `ProgramaObjeto` | `gerar(nome, inicio, tamanho, execucao, linhas)` | Devolve o texto do programa objeto. |
+| `MontadorConsole` | `main(args)` | Monta um `.asm` pelo terminal: mostra a listagem e o objeto, grava o `.lst` e o `.obj`. |
+
+**O formato gerado**, o mesmo do Beck:
+
+| Registro | Exemplo | Significado |
+|---|---|---|
+| `H` | `H^SOMA  ^000000^00000C` | Nome (completado até 6 caracteres), endereço inicial e tamanho em hexadecimal. |
+| `T` | `T^000000^0C^0100051900030F01004F0000` | Endereço do primeiro byte, quantidade de bytes (hexadecimal) e os bytes. |
+| `M` | `M^000001^05` | Um campo que guarda endereço do programa: onde começa e quantos meios-bytes tem. |
+| `E` | `E^000000` | Endereço onde a execução começa. |
+
+### Estratégias adotadas
+
+- **Um T novo a cada buraco ou a cada 30 bytes.** Um buraco de endereço (`RESB`, `RESW`, `ORG`) abre um T novo, porque o espaço reservado não gera byte e não vai para o arquivo. O limite de 30 bytes vem do formato do Beck, que reserva 60 dígitos hexadecimais por registro.
+- **Uma instrução não é partida entre dois T.** Se ela não cabe no que falta, vai inteira para o T seguinte. Só um `BYTE` com mais de 30 bytes é partido.
+- **O endereço do M conta a partir do início do programa.** Para um programa que começa em 1000, o campo em 1001 sai como `000001`, e não `001001`. É o que o relocador precisa, porque ele soma a constante de relocação a esse endereço relativo.
+- **O tamanho do M é em meios-bytes.** O endereço do formato 4 tem 20 bits, ou 5 dígitos hexadecimais (`05`). Um `WORD` tem 24 bits, ou 6 (`06`). O campo do formato 4 começa no meio de um byte, e é por isso que a conta é em meios-bytes.
+- **Só vai para o M o que guarda endereço.** Um endereço relativo ao PC não precisa, porque a distância não muda se o programa muda de lugar. `+LDT #4096` também não, porque 4096 é um número.
+- **O montador mostra todos os erros.** Ele não para no primeiro. Cada erro leva o número da linha, e a falta do `END` é um erro à parte. Com erro, não há `.obj`, mas a listagem sai sempre.
+- **A leitura é em UTF-8.** Um caractere de outra codificação vira o símbolo de substituição em vez de derrubar o programa.
+
+### Programas de teste e resultados esperados
+
+Os cinco programas de `testes/montador/` (`01-soma` a `05-copia-texto`) montam e rodam com os resultados da seção 7. Os dois objetos abaixo mostram as regras:
+
+| Teste | O programa objeto |
+|---|---|
+| `01-soma` | `H^SOMA  ^000000^00000C`, um só `T^000000^0C^0100051900030F01004F0000` e `E^000000`. Quatro instruções, 12 bytes, nenhum M. |
+| `03-enderecamento` | Três registros T e três M, explicados abaixo. |
+
+No `03-enderecamento` (`START 1000`):
+
+```
+H^TESTE3^001000^000836
+T^001000^1D^691018330100070F40000100000340004B200F0F20110220140F10102A
+T^00101D^0A^B4204F000090004F0000
+T^00102D^06^001030000063
+M^000001^05
+M^00001A^05
+M^00002D^06
+E^001000
+```
+
+- O **primeiro T** tem 29 bytes (`1D`). A instrução seguinte é um `CLEAR L` de 2 bytes, e 29 + 2 passaria de 30, então ela abre o T seguinte.
+- O **segundo T** termina onde começam `RESULT` e `FINAL`, que só reservam espaço. O **terceiro T** recomeça depois do buraco, em `00102D`.
+- O tamanho `000836` é hexadecimal: são 2102 bytes, porque há um `RESB 2048` no programa.
+- Os **três M** são o `+LDB #TABELA` (campo em 1001, 5 meios-bytes), o `+STA FINAL` (campo em 101A) e o `WORD` do `PONTEIRO` (em 102D, 6 meios-bytes).
+
+Para montar pelo terminal:
+
+```bash
+java -cp bin sicxe.montador.MontadorConsole testes/montador/01-soma.asm
+```
+
+## 20. Etapa 3 — O macro-montador (Arthur Trettin)
+
+O processador de macros e o montador não se conhecem: um transforma texto em texto, o outro texto em programa objeto. O `MacroMontador` é o módulo integrador que liga os dois. Chama o processador, entrega o fonte expandido ao montador e junta o resultado. O `MacroConsole` faz o mesmo pelo terminal.
+
+### Estruturas de dados
+
+**`MacroMontador.Resultado`** tem dois campos:
+
+| Campo | O que guarda |
+|---|---|
+| `macros` | O `ProcessadorMacros.Resultado`: fonte expandido, tabela de macros, número de chamadas expandidas e os erros das macros. |
+| `montagem` | O `Montador.Resultado` da montagem do fonte expandido. É `null` se o processador de macros achou erro. |
+
+A constante `ARQUIVO_EXPANDIDO` vale `MASMAPRG.ASM`, o nome que o enunciado pede para o fonte expandido.
+
+### Funções desenvolvidas
+
+| Classe | Método | O que faz |
+|---|---|---|
+| `MacroMontador` | `processar(fonte)` | Roda o processador de macros e, se não houve erro, o montador sobre o fonte expandido. Não grava nada no disco. |
+| `MacroMontador` | `processarArquivo(arquivo)` | Lê um `.asm`, chama o `processar` e grava `MASMAPRG.ASM`, `.lst` e `.obj` na pasta do fonte. |
+| `MacroMontador` | `arquivoExpandido(fonte)` | Devolve o caminho do `MASMAPRG.ASM`, na mesma pasta do fonte. |
+| `MacroMontador.Resultado` | `temErros()` | Verdadeiro se houve erro nas macros ou na montagem. |
+| `MacroMontador.Resultado` | `erros()` | A lista de erros das duas etapas, cada um dizendo de qual veio. |
+| `MacroConsole` | `main(args)` | Mostra a tabela de macros, a listagem e o programa objeto; mostra os erros, se houver. |
+
+### Estratégias adotadas
+
+- **O integrador só liga as peças.** A `MacroMontador` não tem lógica de macro nem de montagem. Cada peça pode mudar sem a outra saber.
+- **Erro nas macros: o montador nem é chamado.** Montar um fonte expandido pela metade só geraria erros que são consequência do primeiro. Nesse caso `montagem` fica `null` e nada é gravado.
+- **O `MASMAPRG.ASM` só é gravado se as macros passaram**, mesmo que a montagem dê erro: assim o fonte expandido pode ser aberto para achar a linha do erro. O `.lst` sai sempre que o fonte expandido existe, e o `.obj` só sem erro.
+- **Cada erro diz de onde veio.** `macros, linha N: ...` ou `montador (MASMAPRG.ASM), linha N: ...`. No segundo caso, a linha é do arquivo expandido, não do fonte original.
+- **Programas sem macro passam iguais.** O processador copia as linhas, e os 10 `.obj` e `.lst` de `testes/montador/` e `testes/macros/` saem idênticos aos das etapas anteriores.
+- **O `MacroConsole` sai com código 1 em caso de erro** e diz o que não foi gerado, para um script poder reconhecer a falha.
+
+### Programas de teste e resultados esperados
+
+Os cinco programas de `testes/macros/` e os valores esperados estão na seção 12. Para rodar:
+
+```bash
+java -cp bin sicxe.macro.MacroConsole testes/macros/02-rotulos.asm
+java -cp bin sicxe.io.TesteConsole testes/macros/02-rotulos.obj 0039 003C
+```
+
+O segundo comando dá 7 e 16 (as duas diferenças absolutas). O `MacroConsole` mostra, nesta ordem, a tabela de macros, a linha `N chamada(s) expandida(s). Fonte expandido em ...`, a listagem, a tabela de símbolos e o programa objeto.
+
+Os erros de `testes/macros/erros/`, todos com saída 1 e sem `.obj`:
+
+| Arquivo | Mensagem esperada | `MASMAPRG.ASM` |
+|---|---|---|
+| `falta-mend.asm` | `macros, linha 3: falta o MEND da macro DOBRA` | não gravado |
+| `mend-sem-macro.asm` | `macros, linha 4: MEND sem MACRO correspondente` | não gravado |
+| `parametros-demais.asm` | `macros, linha 8: parametros demais na chamada de SOMA (ela tem 3)` | não gravado |
+| `macro-recursiva.asm` | `macros, linha 8 (na expansao de LACO): a macro LACO chama a si mesma, e a expansao nunca terminaria` | não gravado |
+| `sem-ser.asm` | `montador (MASMAPRG.ASM), linha 20: simbolo duplicado: POS (ja definido na linha 12)` | gravado |
+
+O último é o teste 2 sem o `.SER`: as duas expansões criam o rótulo `POS`, e quem acusa é o montador, no fonte expandido.
+
+## 21. Etapa 4 — O programa objeto ligável, o carregador pelo terminal e o leitor de módulos (Arthur Trettin)
+
+Para ser ligado, um módulo precisa dizer o que oferece e o que usa de fora. O `ProgramaObjeto` passa a escrever os registros D e R e um M com sinal e nome. O `CarregadorConsole` testa o carregador relocador pelo terminal. O `LeitorModulos` entrega ao ligador os módulos, seja de um `.obj` ou direto de um `.asm`.
+
+### Estruturas de dados
+
+- **Os dados do módulo** ficam num `ModuloObjeto` (Pedro): `nome`, `inicio`, `tamanho`, `execucao` (um `Integer`, `null` quando não há endereço), as `definicoes` (D), as `referencias` (R), os `textos` (T) e as `modificacoes` (M). O `ProgramaObjeto` preenche esse módulo e deixa o `EscritorObjeto` (Victor) escrever o texto.
+- **`Linha.registrosM`** é a lista de itens do M de cada linha, na ordem dos termos: `+LISTB`, `-LISTA`, ou só `+` ou `-` para o endereço do próprio programa.
+- **`CarregadorConsole.LIMITE_DE_INSTRUCOES`** vale 100000.
+
+### Funções desenvolvidas
+
+| Classe | Método | O que faz |
+|---|---|---|
+| `ProgramaObjeto` | `gerar(nome, inicio, tamanho, execucao, linhas)` | A assinatura da Etapa 2, para programa sem `EXTDEF` nem `EXTREF`. |
+| `ProgramaObjeto` | `gerar(nome, inicio, tamanho, execucao, linhas, definicoes, referencias)` | A versão da Etapa 4. O `execucao` é um `Integer` e as definições e referências vêm do `EXTDEF` e do `EXTREF`. |
+| `Montador` | `montar(fonte)` | Agora calcula o endereço relativo de cada `EXTDEF` e passa `null` como execução quando o `END` não tem operando. |
+| `CarregadorConsole` | `main(args)` | Carrega um `.obj` pelo carregador relocador no endereço pedido, executa e mostra as palavras pedidas. |
+| `LeitorModulos` | `ler(arquivo)` | Lê um módulo: `.obj` direto, `.asm` pelo macro-montador. |
+| `LeitorModulos` | `lerTodos(arquivos)` | O mesmo para uma lista de arquivos, na ordem dada. |
+
+**Uso do `CarregadorConsole`:** `[-n] arquivo.obj endereco [end1 end2 ...]`. Os endereços são hexadecimais. Ele imprime o nome do programa, onde foi montado, onde foi carregado e a constante de relocação (com sinal, porque pode ser negativa), quantos bytes e quantos registros M foram aplicados, e o endereço de execução. Com `-n`, só carrega, sem executar: serve para programas que não foram feitos para rodar, como o exemplo do Beck.
+
+### Estratégias adotadas
+
+- **Um módulo só, um escritor só.** O `ProgramaObjeto` monta um `ModuloObjeto` e usa o mesmo `EscritorObjeto` que escreve o programa ligado, então o montador e o ligador produzem o mesmo formato.
+- **As regras dos T não mudaram.** Um T novo a cada buraco ou a cada 30 bytes, sem partir instrução, como na seção 19. Um programa sem `EXTDEF` e `EXTREF` sai igual ao da Etapa 2, e a assinatura antiga de `gerar` continua valendo.
+- **D e R.** O D lista cada símbolo do `EXTDEF` com o endereço **relativo ao início do programa** (o valor do símbolo menos o endereço inicial). O R lista só os nomes do `EXTREF`.
+- **M com sinal e nome.** Cada item de `registrosM` vira um registro `M^endereco^meios-bytes^+NOME`. O endereço conta a partir do início, como antes. O item sem nome é o endereço do próprio programa: num módulo com `EXTDEF` ou `EXTREF` ele leva o nome do módulo (`+PROGA`), e num programa comum fica sem símbolo, o M da Etapa 2. O sinal `-` sempre leva o nome do módulo.
+- **`E` sem endereço.** Um `END` sem operando marca uma sub-rotina ou um módulo de dados: o registro sai só `E`, e o ligador usa o endereço de execução de quem tem um (no PROGB do Beck, por exemplo).
+- **O `CarregadorConsole` usa o limite de 100000 instruções.** Um programa que não termina para com a mensagem do limite em vez de travar o terminal.
+- **Erros viram mensagem.** Qualquer erro de carga sai como `Erro ao carregar: ...`, um endereço de carga que não é hexadecimal como `Endereco de carga invalido (use hexadecimal): ...`, e os dois com saída 1.
+- **O `LeitorModulos` escolhe pela extensão.** Se o arquivo termina em `.asm`, passa pelo `MacroMontador.processar`, que não grava nada no disco, e o objeto resultante vai para o `LeitorObjeto`. Qualquer outra extensão é lida como objeto. É a esteira inteira do trabalho (macros, montador, ligador) numa chamada.
+- **Erro num `.asm` vira `ErroLigacao`.** A mensagem diz o arquivo e o primeiro erro, e quantos mais há: `formato3-externo.asm nao montou: montador (MASMAPRG.ASM), linha 6: simbolo externo so no formato 4: use +LDA LISTA`.
+
+**Limitações conhecidas do `CarregadorConsole`.** Os endereços de palavra pedidos depois do endereço de carga não são validados: um que não seja hexadecimal, ou que passe do fim da memória (7FFF), termina com a exceção do Java em vez de uma mensagem.
+
+### Programas de teste e resultados esperados
+
+O programa objeto do PROGA (`testes/ligador/01-proga.obj`) sai igual ao da Fig. 3.9 do Beck:
+
+```
+H^PROGA ^000000^000063
+D^LISTA ^000040^ENDA  ^000054
+R^LISTB ^ENDB  ^LISTC ^ENDC
+T^000020^0A^03201D77100004050014
+T^000054^0F^000014FFFFF600003F000014FFFFC0
+M^000024^05^+LISTB
+M^000054^06^+LISTC
+M^000057^06^+ENDC
+M^000057^06^-LISTC
+M^00005A^06^+ENDC
+M^00005A^06^-LISTC
+M^00005A^06^+PROGA
+M^00005D^06^-ENDB
+M^00005D^06^+LISTB
+M^000060^06^+LISTB
+M^000060^06^-PROGA
+E^000020
+```
+
+O `M^000024^05^+LISTB` diz: no campo que começa na posição 24, com 5 meios-bytes, some o endereço do LISTB. Quem faz a soma é o ligador. O PROGB, que termina em `END` sem operando, acaba com `E` sozinho.
+
+Os comandos do `CarregadorConsole` e os resultados (os `.obj` dos testes ficam em `testes/carregador/`, `testes/montador/` e `testes/ligador/`):
+
+| Comando | Resultado |
+|---|---|
+| `CarregadorConsole testes/carregador/01-relocacao.obj 0 0020 0023 0026` | PONT = `00001D`, 42, 26 |
+| `CarregadorConsole testes/carregador/01-relocacao.obj 4000 4020 4023 4026` | PONT = `00401D`, 42, 26 (só o PONT, que guarda um endereço, muda) |
+| `CarregadorConsole testes/montador/03-enderecamento.obj 4000 4027 402A 402D` | 14, 99, `004030` |
+| `CarregadorConsole -n testes/ligador/LIGADO.OBJ 4000 4054 4057 405A 405D 4060` | memória da Fig. 3.10: `004126`, 8, `004051`, 4, 131 |
+| `CarregadorConsole testes/ligador/LIGADO.OBJ 4000 401E 4021 4024` | 50, 20, 12 (programa de 3 módulos) |
+| `CarregadorConsole testes/ligador/LIGADO.OBJ 5000 5010` | 14 (notação `INTDEF` e `INTUSE`) |
+
+O `LIGADO.OBJ` é gerado antes pelo `LigadorConsole`. Ligar os três módulos de `testes/ligador/02-*` pelos `.asm` ou pelos `.obj` dá o mesmo `LIGADO.OBJ`.
+
+Os erros do carregador (`testes/carregador/erros/`) e do terminal:
+
+| Entrada | Mensagem |
+|---|---|
+| `t-antes-do-h.obj` | `Erro ao carregar: linha 2: registro T antes do registro H` |
+| `t-fora-do-programa.obj` | `Erro ao carregar: linha 4: registro T de 000003 a 000005 fora do programa ERRO2 (que vai de 000000 a 000002)` |
+| `hexadecimal-invalido.obj` | `Erro ao carregar: linha 3: valor hexadecimal invalido: G0` |
+| `tamanho-do-t.obj` | `Erro ao carregar: linha 3: o registro T diz 4 bytes, mas traz 6 digitos (seriam 8)` |
+| `falta-e.obj` | `Erro ao carregar: falta o registro E no fim do modulo ERRO5` |
+| `01-relocacao.obj` carregado em `8000` | `Erro ao carregar: o programa RELOC (41 bytes) nao cabe na memoria a partir de 008000 (a memoria vai ate 007FFF)` |
+| endereço de carga `XYZ` | `Endereco de carga invalido (use hexadecimal): XYZ` |
+| arquivo que não existe | `Erro ao carregar: nao foi possivel ler o arquivo: nao-existe.obj` |
