@@ -63,10 +63,16 @@ public class CarregadorConsole {
             System.out.println(cpu.getMensagem());
         }
         for (int j = k + 2; j < args.length; j++) {
-            int endereco = Integer.parseInt(args[j], 16);
-            int palavra = mem.lerPalavra(endereco);
-            System.out.println("  memoria[" + Palavra.hex(endereco, 6) + "] = " + Palavra.hex(palavra, 6)
-                    + "  (" + Palavra.paraSinalizado(palavra) + ")");
+            try {
+                int endereco = Integer.parseInt(args[j], 16);
+                int palavra = mem.lerPalavra(endereco);
+                System.out.println("  memoria[" + Palavra.hex(endereco, 6) + "] = " + Palavra.hex(palavra, 6)
+                        + "  (" + Palavra.paraSinalizado(palavra) + ")");
+            } catch (NumberFormatException e) {
+                System.out.println("  endereco invalido (use hexadecimal): " + args[j]);
+            } catch (ErroExecucao e) {
+                System.out.println("  " + e.getMessage());
+            }
         }
     }
 

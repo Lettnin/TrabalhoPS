@@ -3,6 +3,7 @@ package sicxe.io;
 import java.io.File;
 
 import sicxe.cpu.CPU;
+import sicxe.maquina.ErroExecucao;
 import sicxe.maquina.Memoria;
 import sicxe.maquina.Palavra;
 import sicxe.maquina.Registradores;
@@ -38,10 +39,17 @@ public class TesteConsole {
 
         System.out.println(cpu.getMensagem());
         for (int k = 1; k < args.length; k++) {
-            int endereco = Integer.parseInt(args[k], 16);
-            System.out.println("  memoria[" + Palavra.hex(endereco, 6) + "] = "
-                    + Palavra.hex(mem.lerPalavra(endereco), 6)
-                    + "  (" + Palavra.paraSinalizado(mem.lerPalavra(endereco)) + ")");
+            try {
+                int endereco = Integer.parseInt(args[k], 16);
+                int palavra = mem.lerPalavra(endereco);
+                System.out.println("  memoria[" + Palavra.hex(endereco, 6) + "] = "
+                        + Palavra.hex(palavra, 6)
+                        + "  (" + Palavra.paraSinalizado(palavra) + ")");
+            } catch (NumberFormatException e) {
+                System.out.println("  endereco invalido (use hexadecimal): " + args[k]);
+            } catch (ErroExecucao e) {
+                System.out.println("  " + e.getMessage());
+            }
         }
     }
 }
