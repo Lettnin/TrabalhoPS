@@ -1,6 +1,22 @@
 # Simulador SIC/XE — Programação de Sistemas (UFPel)
 
-Trabalho da disciplina de Programação de Sistemas (CDTec/UFPel), prof. Me. Anderson Priebe Ferrugem. É um sistema completo para o computador hipotético SIC/XE do livro *System Software: An Introduction to Systems Programming*, de Leland L. Beck, em Java, com interface gráfica:
+Programação de Sistemas — CDTec/UFPel · Prof. Me. Anderson Priebe Ferrugem
+
+**Integrantes:**
+
+- Arthur Campello Gausmann
+- Arthur Trettin
+- Eduardo Goulart
+- João Marcelo Bitar
+- Pedro de Freitas Scheeren
+- Samuel Lettnin da Rosa
+- Victor de Melo Mariano da Silva
+
+A partir da seção 5, cada seção do [`DOCUMENTACAO.md`](DOCUMENTACAO.md) traz no título o nome de quem desenvolveu aquela parte.
+
+---
+
+O trabalho é um sistema completo para o computador hipotético SIC/XE do livro *System Software: An Introduction to Systems Programming*, de Leland L. Beck, em Java, com interface gráfica:
 
 | Etapa | O que faz | Pacotes |
 |---|---|---|
@@ -320,9 +336,3 @@ Estes arquivos são criados ao usar o sistema e não fazem parte do código:
 - `LIGADO.OBJ`: o programa ligado, gravado pelo `LigadorConsole` na pasta do primeiro módulo.
 
 O `MacroConsole` também regrava o `.lst` e o `.obj` ao lado do fonte; com o código atual, eles saem iguais aos que estão no repositório.
-
----
-
-## Integrantes
-
-Samuel, Victor, Eduardo, Pedro, João, Arthur Trettin e Arthur Gausmann. A partir da Etapa 2, cada seção do [`DOCUMENTACAO.md`](DOCUMENTACAO.md) traz o nome de quem desenvolveu aquela parte.

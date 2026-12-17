@@ -1,5 +1,19 @@
 # Documentação — Simulador SIC/XE
 
+Programação de Sistemas — CDTec/UFPel · Prof. Me. Anderson Priebe Ferrugem
+
+**Integrantes:**
+
+- Arthur Campello Gausmann
+- Arthur Trettin
+- Eduardo Goulart
+- João Marcelo Bitar
+- Pedro de Freitas Scheeren
+- Samuel Lettnin da Rosa
+- Victor de Melo Mariano da Silva
+
+---
+
 Estruturas de dados, funções e estratégias do simulador SIC/XE e das ferramentas
 construídas sobre ele: o montador, o processador de macros, o carregador
 relocador e o ligador. As seções 1 a 4 descrevem a máquina; a partir da seção 5,
@@ -234,7 +248,7 @@ Em todos, o simulador deve parar com a mensagem e continuar aberto.
 | `divisao-por-zero.hex` | `ERRO: Divisao por zero no endereco 000000.` |
 | `fora-da-memoria.hex` | `ERRO: Endereco fora da memoria: 008000` |
 
-## 5. Etapa 2 — Tabela de símbolos e expressões (Pedro)
+## 5. Etapa 2 — Tabela de símbolos e expressões (Pedro de Freitas Scheeren)
 
 Esta parte segue os slides de Montagem do professor (tabela de símbolos e passos
 do montador) e o capítulo 2 do Beck (seção 2.1, tabela de símbolos, e seção
@@ -357,7 +371,7 @@ No montador completo, os testes 2 e 5 e os testes de erro de símbolo indefinido
 e duplicado (Seção 7) exercitam a tabela e o avaliador pelo fluxo normal de
 montagem.
 
-## 6. Etapa 2 — Diretivas, constantes e listagem (Samuel)
+## 6. Etapa 2 — Diretivas, constantes e listagem (Samuel Lettnin da Rosa)
 
 Esta parte segue o capítulo 2 do Beck e os slides de Montagem do professor.
 
@@ -458,7 +472,7 @@ Mostrar também `DESTINO RESB TAM` e a listagem, em que o `EQU` exibe o valor do
 símbolo (`TAM` vale 15). Para os erros, mostrar `X'F1F'` (número ímpar de
 dígitos) e um `RESW` grande demais.
 
-## 7. Etapa 2 — Codificador e programas de teste (Eduardo)
+## 7. Etapa 2 — Codificador e programas de teste (Eduardo Goulart)
 
 O `Codificador` faz o caminho inverso do `Enderecamento` da Etapa 1: lá, os bits `n i x b p e` viravam endereço; aqui, o endereço vira bits. A passagem 2 chama o `Codificador` para cada instrução, com o opcode já consultado na tabela de instruções e o valor do operando já calculado pela `Expressao`.
 
@@ -528,7 +542,7 @@ Nenhum deles gera `.obj`. A primeira linha de cada arquivo traz a mensagem esper
 
 No `fora-do-alcance.asm`, trocar `LDA LONGE` por `+LDA LONGE` faz a montagem passar, porque o formato 4 alcança a memória toda.
 
-## 8. Etapa 2 — Janela do montador (Arthur Gausmann)
+## 8. Etapa 2 — Janela do montador (Arthur Campello Gausmann)
 
 A `JanelaMontador` é a interface do montador: abre um `.asm`, monta, mostra
 o resultado e manda o programa para o simulador da Etapa 1.
@@ -623,7 +637,7 @@ chamando os métodos dos botões:
   `linha 6: operacao desconhecida: LDZ` em vermelho, com o Carregar desabilitado;
 - montar pela janela não altera nenhum arquivo de `testes/`.
 
-## 9. Etapa 3 — A macro e a tabela de macros (Pedro)
+## 9. Etapa 3 — A macro e a tabela de macros (Pedro de Freitas Scheeren)
 
 Esta parte segue os slides "03 - Macros" do professor (tabela de nomes de
 macro, tabela de definição de macros, pré-tratamento dos parâmetros formais e
@@ -775,7 +789,7 @@ As duas classes foram testadas isoladamente, com 27 verificações:
   com os 6 espaços antes de `(definida`, os 4 espaços antes de cada linha do
   esqueleto e a linha em branco no fim.
 
-## 10. Etapa 3 — O algoritmo de uma passagem (João)
+## 10. Etapa 3 — O algoritmo de uma passagem (João Marcelo Bitar)
 
 Esta parte segue o processador de macros de uma passagem dos slides "03 -
 Macros" do professor (os três modos do diagrama de estados e o contador de
@@ -1000,7 +1014,7 @@ macro LACO chama a si mesma, e a expansao nunca terminaria` (linha 8, na
 expansão de `LACO`) e, no `sem-ser.asm`, nenhum erro de macro e o `simbolo
 duplicado: POS` do montador na linha 20 do `MASMAPRG.ASM`.
 
-## 11. Etapa 3 — Listas de parâmetros (Samuel)
+## 11. Etapa 3 — Listas de parâmetros (Samuel Lettnin da Rosa)
 
 Esta parte segue o capítulo 4 do Beck e os slides "03 - Macros" do professor (o
 protótipo com os parâmetros formais e a lista de parâmetros reais da chamada).
@@ -1112,7 +1126,7 @@ também o `C'X,Y'` como parâmetro único. Para o erro, rodar o
 `erros/parametros-demais.asm`: o `associar` lança `parametros demais na chamada
 de SOMA (ela tem 3)`, e o processador acrescenta `macros, linha 8`.
 
-## 12. Etapa 3 — Substituição de parâmetros e programas de teste (Eduardo)
+## 12. Etapa 3 — Substituição de parâmetros e programas de teste (Eduardo Goulart)
 
 A `Substituicao` faz as duas trocas de texto do processador de macros: na definição, troca cada parâmetro formal do corpo pela posição dele no protótipo (`&A` → `?1`, `.SER` → `?0`); na expansão, troca cada `?n` pelo parâmetro real número n. O `ProcessadorMacros` (João) chama o `preparar` em cada linha do corpo e o `expandir` em cada linha do esqueleto.
 
@@ -1180,7 +1194,7 @@ A primeira linha de cada arquivo traz a mensagem esperada.
 
 Os quatro primeiros são pegos pelo processador de macros, e o `MASMAPRG.ASM` não é gerado. O `sem-ser.asm` passa pelo processador sem erro; quem acusa é o montador, no fonte expandido. Ele mostra por que o `.SER` existe: é o teste 2 com `POS` no lugar de `POS.SER`.
 
-## 13. Etapa 4 — O módulo objeto, o símbolo externo e a TSG (Pedro)
+## 13. Etapa 4 — O módulo objeto, o símbolo externo e a TSG (Pedro de Freitas Scheeren)
 
 Na Etapa 4 a minha parte tem três pedaços. O primeiro é o `ModuloObjeto`, do
 pacote `sicxe.carregador`, que guarda um programa objeto depois de lido e
@@ -1499,7 +1513,7 @@ Com o símbolo externo na tabela de símbolos e na `Expressao`, os 5 programas d
 `testes/montador/` e os 5 de `testes/macros/` continuam gerando os mesmos `.obj`
 e `.lst`.
 
-## 14. Etapa 4 — O endereço de carga e a janela do ligador (Arthur Gausmann)
+## 14. Etapa 4 — O endereço de carga e a janela do ligador (Arthur Campello Gausmann)
 
 Na Etapa 4 a minha parte são as janelas. A janela do simulador ganhou o campo
 **Carga em**, que escolhe em que endereço um `.obj` vai ficar na memória, e o
@@ -1639,7 +1653,7 @@ métodos dos botões, com os programas de teste da Seção 17:
 Como o `LIGADO.OBJ` e o `.obj` montado vão para a pasta temporária, as janelas
 não alteram nenhum arquivo de `testes/`.
 
-## 15. Etapa 4 — O campo do registro M e as diretivas externas (Samuel)
+## 15. Etapa 4 — O campo do registro M e as diretivas externas (Samuel Lettnin da Rosa)
 
 Na Etapa 4 a minha parte tem dois pedaços. No carregador, o `ErroCarga` e a
 `Relocacao`, do pacote `sicxe.carregador`: a soma dentro do campo de um registro
@@ -1761,7 +1775,7 @@ objeto tem o registro D (`D^LISTA ^000040^ENDA  ^000054`) e o R
 `testes/ligador/erros/extdef-indefinido.asm`: a `Passagem1` acusa `linha 3: EXTDEF
 de simbolo que nao foi definido: TOTAL`.
 
-## 16. Etapa 4 — O carregador relocador e o ligador (João)
+## 16. Etapa 4 — O carregador relocador e o ligador (João Marcelo Bitar)
 
 Na Etapa 4 a minha parte são as duas classes que fazem o trabalho de verdade
 com o programa objeto: o `CarregadorRelocador`, do pacote `sicxe.carregador`,
@@ -2026,7 +2040,7 @@ foram verificados assim:
   ligado; o PROGA duas vezes dá `dois modulos com o mesmo nome: PROGA` e os
   dois `simbolo externo duplicado`.
 
-## 17. Etapa 4 — O símbolo externo no formato 4 e no WORD, e os programas de teste (Eduardo)
+## 17. Etapa 4 — O símbolo externo no formato 4 e no WORD, e os programas de teste (Eduardo Goulart)
 
 No montador, o `Codificador` e a `Passagem2` passam a aceitar símbolo externo: o campo guarda só a parte da expressão que o montador conhece, e a linha ganha os registros M que dizem ao ligador o que somar ou subtrair ali. A outra metade desta parte são os programas de teste do carregador e do ligador, com os valores esperados.
 
